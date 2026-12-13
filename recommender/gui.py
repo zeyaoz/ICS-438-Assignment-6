@@ -14,7 +14,7 @@ class App(tk.Tk):
         self.title("Movie Recommender - MovieLens 25M")
         self.geometry("1150x640")
         self.recommender = None
-        self.loaded = {}
+        self.error = None
 
         bar = ttk.Frame(self, padding=10)
         bar.pack(fill="x")
@@ -49,20 +49,19 @@ class App(tk.Tk):
 
     def load(self, variant):
         try:
-            self.loaded["recommender"] = Recommender(variant)
+            self.recommender = Recommender(variant)
         except Exception as error:
-            self.loaded["error"] = error
+            self.error = error
 
     def check_loaded(self):
-        if "recommender" in self.loaded:
-            self.recommender = self.loaded["recommender"]
+        if self.recommender is not None:
             for button in self.buttons:
                 button.state(["!disabled"])
             user_ids = self.recommender.dataset.user_ids
             self.status.config(text=f"Ready. {len(user_ids):,} users, e.g. user ID {user_ids[0]}.")
-        elif "error" in self.loaded:
+        elif self.error is not None:
             self.status.config(text="Could not load the model.")
-            messagebox.showerror("Could not load the model", str(self.loaded["error"]))
+            messagebox.showerror("Could not load the model", str(self.error))
         else:
             self.after(200, self.check_loaded)
 
@@ -89,7 +88,3 @@ def fill(tree, table):
     tree.delete(*tree.get_children())
     for row in table.itertuples(index=False):
         tree.insert("", "end", values=list(row))
-
-
-def run(variant="full"):
-    App(variant).mainloop()

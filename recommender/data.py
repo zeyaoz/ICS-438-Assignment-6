@@ -108,7 +108,7 @@ def prepare(variant="full"):
     r = df["rating"].to_numpy()
     del df
     order = np.lexsort((i, u))
-    save(out, u[order].astype(np.int32), i[order].astype(np.int32), r[order], user_ids.astype(np.int32), movies)
+    save(out, u[order].astype(np.int32), i[order].astype(np.int32), r[order], user_ids, movies)
     return out
 
 

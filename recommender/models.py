@@ -56,7 +56,7 @@ def rmse(pred, true):
     return float(np.sqrt(np.mean(np.square(pred - true, dtype=np.float64))))
 
 
-def rerank(scores, item_counts, popularity_weight=0.0, min_support=0):
+def rerank(scores, item_counts, popularity_weight, min_support):
     scores += np.float32(popularity_weight) * np.log1p(item_counts).astype(np.float32)
     scores[..., item_counts < min_support] = -np.inf
     return scores
@@ -157,7 +157,7 @@ class MatrixFactorization(Model):
         return self
 
     def predict(self, u, i):
-        return clip(predict_ratings(np.asarray(u), np.asarray(i), self.mu, self.bu, self.bi, self.P, self.Q))
+        return clip(predict_ratings(u, i, self.mu, self.bu, self.bi, self.P, self.Q))
 
     def score_users(self, users):
         return self.mu + self.bu[users, None] + self.bi + self.P[users] @ self.Q.T

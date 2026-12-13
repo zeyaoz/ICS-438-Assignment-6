@@ -130,16 +130,12 @@ def benchmark(variant, train, quick):
     bench = {}
     csv = config.ML25M_DIR / "ratings.csv"
     if variant == "full" and not quick and csv.exists():
-        start = time.perf_counter()
-        df = pd.read_csv(csv)
-        bench["csv_default_s"] = time.perf_counter() - start
-        bench["csv_default_mb"] = df.memory_usage().sum() / 2**20
-        del df
-        start = time.perf_counter()
-        df = data.read_ratings()
-        bench["csv_pyarrow_s"] = time.perf_counter() - start
-        bench["csv_pyarrow_mb"] = df.memory_usage().sum() / 2**20
-        del df
+        for name, read in (("csv_default", lambda: pd.read_csv(csv)), ("csv_pyarrow", data.read_ratings)):
+            start = time.perf_counter()
+            df = read()
+            bench[f"{name}_s"] = time.perf_counter() - start
+            bench[f"{name}_mb"] = df.memory_usage().sum() / 2**20
+            del df
     start = time.perf_counter()
     cached = data.load(variant)
     bench["npy_cache_s"] = time.perf_counter() - start

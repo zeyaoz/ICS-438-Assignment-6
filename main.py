@@ -4,13 +4,11 @@ import sys
 from recommender import config, data, experiments, pipeline
 from recommender.recommender import Recommender
 
-COMMANDS = ["prepare", "experiments", "train", "evaluate", "recommend", "gui", "all"]
-
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     parser = argparse.ArgumentParser(description="Movie recommender for the MovieLens 25M dataset")
-    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("command", choices=["prepare", "experiments", "train", "evaluate", "recommend", "gui", "all"])
     parser.add_argument("--data", choices=["full", "sample"], default="full")
     parser.add_argument("--user", type=int)
     parser.add_argument("-n", type=int, default=config.TOP_K)
@@ -31,9 +29,9 @@ def main():
     if args.command == "recommend":
         recommend(args)
     if args.command == "gui":
-        from recommender import gui
+        from recommender.gui import App
 
-        gui.run(args.data)
+        App(args.data).mainloop()
 
 
 def recommend(args):
