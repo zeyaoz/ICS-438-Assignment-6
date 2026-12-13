@@ -115,14 +115,11 @@ def read_ratings():
     )
 
 
-#This function builds the processed arrays for a dataset variant, unless they already exist.
-def prepare(variant="full"):
-    out = config.processed_dir(variant)
+#This function builds the processed arrays, unless they already exist.
+def prepare():
+    out = config.PROCESSED_DIR
     if (out / "r.npy").exists():
         return out
-    #The sample is drawn from the processed full dataset instead of the CSV files.
-    if variant == "sample":
-        return prepare_sample(out)
     #The raw files are downloaded and extracted only when they are missing.
     if not (config.ML25M_DIR / "ratings.csv").exists():
         extract(download())
@@ -140,20 +137,7 @@ def prepare(variant="full"):
     return out
 
 
-#This function builds the sample dataset from all ratings of randomly chosen users.
-def prepare_sample(out):
-    full = load("full")
-    rng = np.random.default_rng(config.SEED)
-    chosen = np.sort(rng.choice(full.ratings.n_users, config.SAMPLE_USERS, replace=False))
-    #The ratings of the chosen users are kept, and the users are renumbered from 0.
-    mask = np.isin(full.ratings.u, chosen)
-    u = np.searchsorted(chosen, full.ratings.u[mask]).astype(np.int32)
-    #The movie table stays complete, so the movie indexes are the same as in the full dataset.
-    save(out, u, full.ratings.i[mask], full.ratings.r[mask], full.user_ids[chosen], full.movies)
-    return out
-
-
-#This function writes the rating arrays and the movie table of a dataset variant to its folder.
+#This function writes the rating arrays and the movie table to the processed folder.
 def save(out, u, i, r, user_ids, movies):
     out.mkdir(parents=True, exist_ok=True)
     #The movie table also stores the number of ratings of each movie, which the recommender displays.
@@ -164,11 +148,11 @@ def save(out, u, i, r, user_ids, movies):
         np.save(out / f"{name}.npy", array)
 
 
-#This function loads a prepared dataset variant from its folder.
-def load(variant="full"):
-    folder = config.processed_dir(variant)
+#This function loads the prepared dataset from the processed folder.
+def load():
+    folder = config.PROCESSED_DIR
     if not (folder / "r.npy").exists():
-        raise FileNotFoundError(f"No processed data in {folder}. Run: python main.py prepare --data {variant}")
+        raise FileNotFoundError(f"No processed data in {folder}. Run: python main.py prepare")
     movies = pd.read_csv(folder / "movies.csv")
     user_ids = np.load(folder / "user_ids.npy")
     u, i, r = (np.load(folder / f"{name}.npy") for name in ("u", "i", "r"))

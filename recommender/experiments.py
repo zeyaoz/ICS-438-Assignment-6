@@ -7,36 +7,29 @@ import numba
 import numpy as np
 import pandas as pd
 
-from . import config, data, plots
+from . import config, data
 from .evaluate import ranking_metrics, top_k
 from .models import BiasBaseline, MatrixFactorization, rerank, rmse, sgd_epoch
 from .split import split
 
-#These grids list the values tried for each parameter, and the quick grids are for fast test runs.
-GRIDS = {
-    "full": {"n_factors": (32, 64, 128, 256), "reg": (0.02, 0.03, 0.04, 0.05), "lr": (0.01, 0.02, 0.04),
-             "popularity_weight": (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0), "min_support": (0, 20, 50, 100, 200)},
-    "quick": {"n_factors": (16, 32, 64), "reg": (0.02, 0.08), "lr": (0.01,),
-              "popularity_weight": (0.0, 0.1, 0.3, 0.5), "min_support": (0, 20, 50)},
-}
+#This grid lists the values tried for each parameter, and every tuning run trains for up to 40 epochs.
+GRID = {"n_factors": (32, 64, 128, 256), "reg": (0.02, 0.03, 0.04, 0.05), "lr": (0.01, 0.02, 0.04),
+        "popularity_weight": (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0), "min_support": (0, 20, 50, 100, 200)}
+EPOCHS = 40
 
 
-#This function tunes the models on the validation set and saves the results, best parameters, and figures.
-def run(variant="full", quick=False):
-    grid = GRIDS["quick" if quick else "full"]
-    epochs = 12 if quick else 40
-    out = config.artifacts_dir(variant)
+#This function tunes the models on the validation set and saves the results and the best parameters.
+def run():
+    out = config.ARTIFACTS_DIR
     out.mkdir(parents=True, exist_ok=True)
 
-    ds = data.load(variant)
-    figures = config.figures_dir(variant)
-    plots.dataset_overview(figures, ds)
+    ds = data.load()
     #The test set is only counted for the dataset statistics, and it is never used for tuning.
     train, val, test = split(ds.ratings)
     results = {"dataset": dataset_stats(ds, train, val, test)}
     #The full dataset and the test set are freed before the long training runs.
     del ds, test
-    results["efficiency"] = benchmark(variant, train, quick)
+    results["efficiency"] = benchmark(train)
 
     #The bias baseline is tuned by trying several regularization strengths.
     results["bias_search"] = [
@@ -46,10 +39,10 @@ def run(variant="full", quick=False):
     bias_reg = min(results["bias_search"], key=lambda row: row["val_rmse"])["reg"]
 
     #Matrix factorization is tuned one parameter at a time, starting each search from the best values so far.
-    params = {**config.MF_PARAMS, "n_epochs": epochs}
+    params = {**config.MF_PARAMS, "n_epochs": EPOCHS}
     runs, best_model, best_rmse = [], None, np.inf
     for key in ("n_factors", "reg", "lr"):
-        for value in grid[key]:
+        for value in GRID[key]:
             candidate = {**params, key: value}
             #A setting that was already trained in an earlier search is skipped.
             if any(run["params"] == candidate for run in runs):
@@ -65,7 +58,7 @@ def run(variant="full", quick=False):
 
     #Each ablation removes one part of the tuned model to show how much that part helps.
     ablations = {"Tuned model": min(runs, key=lambda run: run["val_rmse"])}
-    for name, change in (("No early stopping", {"patience": epochs}), ("No bias terms", {"use_bias": False}),
+    for name, change in (("No early stopping", {"patience": EPOCHS}), ("No bias terms", {"use_bias": False}),
                          ("No learning-rate decay", {"lr_decay": 1.0})):
         model, ablations[name] = fit_mf(train, val, {**params, **change}, name)
         #Without early stopping, the score is the validation RMSE after the last epoch.
@@ -78,8 +71,8 @@ def run(variant="full", quick=False):
     #The re-ranking grid is evaluated on the validation set with the best matrix factorization model.
     train_csr = train.csr()
     ranking_rows = []
-    for weight in grid["popularity_weight"]:
-        for support in grid["min_support"]:
+    for weight in GRID["popularity_weight"]:
+        for support in GRID["min_support"]:
             metrics = ranking_metrics(
                 lambda users: rerank(best_model.score_users(users), best_model.item_counts, weight, support),
                 train_csr, val)
@@ -99,10 +92,6 @@ def run(variant="full", quick=False):
     results.update(mf_search=runs, ablations=ablations, ranking_search=ranking_rows, best_params=best)
     write(out / "experiments.json", results)
     write(out / "best_params.json", best)
-    plots.learning_curve(figures, results["learning_curve"])
-    plots.factor_tuning(figures, runs)
-    plots.ranking_tuning(figures, ranking_rows)
-    plots.efficiency(figures, results["efficiency"])
     print("\nBest parameters:", best)
     return results
 
@@ -147,11 +136,11 @@ def dataset_stats(ds, train, val, test):
 
 
 #This function times data loading, one training epoch, and top-k selection for the report.
-def benchmark(variant, train, quick):
+def benchmark(train):
     bench = {}
     csv = config.ML25M_DIR / "ratings.csv"
-    #The CSV timings need the raw file, so they only run on the full dataset outside quick mode.
-    if variant == "full" and not quick and csv.exists():
+    #The CSV timings are skipped when the raw file has been deleted to save disk space.
+    if csv.exists():
         for name, read in (("csv_default", lambda: pd.read_csv(csv)), ("csv_pyarrow", data.read_ratings)):
             start = time.perf_counter()
             df = read()
@@ -160,7 +149,7 @@ def benchmark(variant, train, quick):
             del df
     #The binary cache is the format that the pipeline actually loads.
     start = time.perf_counter()
-    cached = data.load(variant)
+    cached = data.load()
     bench["npy_cache_s"] = time.perf_counter() - start
     bench["npy_cache_mb"] = sum(a.nbytes for a in (cached.ratings.u, cached.ratings.i, cached.ratings.r)) / 2**20
     del cached
@@ -178,7 +167,7 @@ def benchmark(variant, train, quick):
     Q = rng.standard_normal((train.n_items, k), dtype=np.float32) * 0.05
     #A pure Python epoch would take hours, so the uncompiled kernel from py_func runs on a slice of ratings.
     #The time for the slice is then scaled up to the full number of ratings.
-    n = 5_000 if quick else 20_000
+    n = 20_000
     start = time.perf_counter()
     sgd_epoch.py_func(u[:n], i[:n], r[:n], mu, bu, bi, P, Q, 0.01, 0.04, 0.01, True, 1)
     bench["python_epoch_s"] = (time.perf_counter() - start) * len(r) / n

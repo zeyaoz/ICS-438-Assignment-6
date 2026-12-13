@@ -12,9 +12,7 @@ def split(ratings):
     counts = np.bincount(ratings.u, minlength=ratings.n_users)
     #Only users with at least 5 ratings are eligible, so every held-out user keeps ratings in training.
     eligible = rng.permutation(np.flatnonzero(counts >= 5))
-    #Each group gets at most a tenth of the eligible users, which matters for the small sample.
-    n_val = min(config.N_VAL_USERS, len(eligible) // 10)
-    n_test = min(config.N_TEST_USERS, len(eligible) // 10)
+    n_val, n_test = config.N_VAL_USERS, config.N_TEST_USERS
     #Group 1 holds the validation users, group 2 holds the test users, and group 0 holds everyone else.
     group = np.zeros(ratings.n_users, dtype=np.int8)
     group[eligible[:n_val]] = 1

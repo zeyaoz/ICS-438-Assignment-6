@@ -4,24 +4,23 @@ import json
 
 import numpy as np
 
-from . import config, data, plots
+from . import config, data
 from .evaluate import ranking_metrics, rating_metrics, top_k
 from .models import BiasBaseline, MatrixFactorization, rerank, rmse
 from .recommender import measure_latency
 from .split import split
 
-#These names label the final models in the results and in the figures.
-FINAL_RATING_MODEL = "Matrix factorization"
+#This name labels the final ranking method in the results.
 FINAL_RANKER = "MF + re-ranking"
 
 
 #This function trains the final bias baseline and matrix factorization models with the tuned parameters.
-def train(variant="full"):
-    ds = data.load(variant)
+def train():
+    ds = data.load()
     #The split uses a fixed seed, so it matches the split of the experiments.
     train_set, val_set, _ = split(ds.ratings)
-    params = config.best_params(variant)
-    out = config.artifacts_dir(variant)
+    params = config.best_params()
+    out = config.ARTIFACTS_DIR
     out.mkdir(parents=True, exist_ok=True)
     print("Training bias baseline", params["bias"])
     BiasBaseline(**params["bias"]).fit(train_set).save(out / "bias.npz")
@@ -29,12 +28,12 @@ def train(variant="full"):
     MatrixFactorization(**params["mf"]).fit(train_set, val_set).save(out / "mf.npz")
 
 
-#This function evaluates the trained models on the test set and saves the results and the figures.
-def evaluate(variant="full"):
-    ds = data.load(variant)
+#This function evaluates the trained models on the test set and saves the results.
+def evaluate():
+    ds = data.load()
     train_set, _, test_set = split(ds.ratings)
-    out = config.artifacts_dir(variant)
-    params = config.best_params(variant)
+    out = config.ARTIFACTS_DIR
+    params = config.best_params()
     bias = BiasBaseline.load(out / "bias.npz")
     mf = MatrixFactorization.load(out / "mf.npz")
 
@@ -42,7 +41,7 @@ def evaluate(variant="full"):
     predictions = {
         "Global mean": np.full(len(test_set), train_set.r.mean(), dtype=np.float32),
         "Bias baseline": bias.predict(test_set.u, test_set.i),
-        FINAL_RATING_MODEL: mf.predict(test_set.u, test_set.i),
+        "Matrix factorization": mf.predict(test_set.u, test_set.i),
     }
     #The most popular baseline gives every user the same ranking by number of training ratings.
     popularity = np.log1p(mf.item_counts).astype(np.float32)
@@ -61,13 +60,10 @@ def evaluate(variant="full"):
         "by_activity": by_activity(predictions, train_set, test_set),
         "mf": {"params": params, "epochs": len(mf.history),
                "train_seconds": sum(h["seconds"] for h in mf.history), "history": mf.history},
-        "latency": measure_latency(variant),
+        "latency": measure_latency(),
     }
     (out / "evaluation.json").write_text(json.dumps(results, indent=2))
     report(results)
-    figures = config.figures_dir(variant)
-    plots.model_comparison(figures, results, FINAL_RATING_MODEL, FINAL_RANKER)
-    plots.rmse_by_activity(figures, results["by_activity"], [FINAL_RATING_MODEL, "Bias baseline"])
     return results
 
 
