@@ -82,11 +82,11 @@ class Model:
 
 @dataclass
 class BiasBaseline(Model):
-    reg: float = 5.0
+    reg: float
     n_iter: int = 10
     arrays = ("bu", "bi", "item_counts")
 
-    def fit(self, train, val=None):
+    def fit(self, train):
         self.mu = float(train.r.mean())
         self.item_counts = np.bincount(train.i, minlength=train.n_items)
         user_counts = np.bincount(train.u, minlength=train.n_users)
@@ -110,9 +110,9 @@ class BiasBaseline(Model):
 
 @dataclass
 class MatrixFactorization(Model):
-    n_factors: int = 128
-    lr: float = 0.01
-    reg: float = 0.04
+    n_factors: int
+    lr: float
+    reg: float
     reg_bias: float = 0.01
     n_epochs: int = 40
     lr_decay: float = 0.95
@@ -120,10 +120,9 @@ class MatrixFactorization(Model):
     use_bias: bool = True
     patience: int = 3
     seed: int = config.SEED
-    verbose: bool = True
     arrays = ("bu", "bi", "P", "Q", "item_counts")
 
-    def fit(self, train, val=None):
+    def fit(self, train, val):
         rng = np.random.default_rng(self.seed)
         self.mu = float(train.r.mean())
         self.item_counts = np.bincount(train.i, minlength=train.n_items)
@@ -142,17 +141,15 @@ class MatrixFactorization(Model):
             start = time.perf_counter()
             train_rmse = sgd_epoch(u, i, r, self.mu, self.bu, self.bi, self.P, self.Q, lr, self.reg,
                                    self.reg_bias, self.use_bias, numba.get_num_threads())
-            row = {"epoch": epoch, "train_rmse": float(train_rmse), "seconds": time.perf_counter() - start}
-            if val is not None:
-                row["val_rmse"] = rmse(self.predict(val.u, val.i), val.r)
-                if row["val_rmse"] < best_rmse:
-                    best_rmse, best_epoch = row["val_rmse"], epoch
-                    best_state = [a.copy() for a in (self.bu, self.bi, self.P, self.Q)]
-            self.history.append(row)
-            if self.verbose:
-                print("  epoch {epoch:2d}  train RMSE {train_rmse:.4f}  val RMSE {val:.4f}  {seconds:.2f}s".format(
-                    val=row.get("val_rmse", float("nan")), **row))
-            if val is not None and epoch - best_epoch >= self.patience:
+            seconds = time.perf_counter() - start
+            val_rmse = rmse(self.predict(val.u, val.i), val.r)
+            self.history.append({"epoch": epoch, "train_rmse": float(train_rmse), "val_rmse": val_rmse,
+                                 "seconds": seconds})
+            print(f"  epoch {epoch:2d}  train RMSE {train_rmse:.4f}  val RMSE {val_rmse:.4f}  {seconds:.2f}s")
+            if val_rmse < best_rmse:
+                best_rmse, best_epoch = val_rmse, epoch
+                best_state = [a.copy() for a in (self.bu, self.bi, self.P, self.Q)]
+            if epoch - best_epoch >= self.patience:
                 break
             lr *= self.lr_decay
         if best_state is not None:

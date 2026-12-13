@@ -123,10 +123,8 @@ def prepare_sample(out):
 
 def save(out, u, i, r, user_ids, movies):
     out.mkdir(parents=True, exist_ok=True)
-    counts = np.bincount(i, minlength=len(movies))
-    sums = np.bincount(i, weights=r, minlength=len(movies))
-    movies = movies.assign(n_ratings=counts, mean_rating=np.round(sums / np.maximum(counts, 1), 2))
-    movies[["movieId", "title", "year", "genres", "n_ratings", "mean_rating"]].to_csv(out / "movies.csv", index=False)
+    movies = movies.assign(n_ratings=np.bincount(i, minlength=len(movies)))
+    movies[["movieId", "title", "year", "genres", "n_ratings"]].to_csv(out / "movies.csv", index=False)
     for name, array in (("u", u), ("i", i), ("r", r), ("user_ids", user_ids)):
         np.save(out / f"{name}.npy", array)
 

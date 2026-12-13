@@ -32,7 +32,7 @@ class Recommender:
             "title": movies["title"].to_numpy(),
             "year": movies["year"].to_numpy(),
             "genres": movies["genres"].str.replace("|", ", ").to_numpy(),
-            "predicted": clip(predicted[top]).round(2),
+            "predicted": clip(predicted[top]).astype(float).round(2),
             "ratings": movies["n_ratings"].to_numpy(),
         })
         return table, (time.perf_counter() - start) * 1000

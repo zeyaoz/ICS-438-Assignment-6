@@ -11,9 +11,9 @@ from .models import BiasBaseline, MatrixFactorization, rerank, rmse, sgd_epoch
 from .split import split
 
 GRIDS = {
-    "full": {"n_factors": (32, 64, 128, 256), "reg": (0.02, 0.03, 0.05, 0.06), "lr": (0.005, 0.02),
+    "full": {"n_factors": (32, 64, 128, 256), "reg": (0.02, 0.03, 0.04, 0.05), "lr": (0.01, 0.02, 0.04),
              "popularity_weight": (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0), "min_support": (0, 20, 50, 100, 200)},
-    "quick": {"n_factors": (16, 32, 64), "reg": (0.02, 0.08), "lr": (0.02,),
+    "quick": {"n_factors": (16, 32, 64), "reg": (0.02, 0.08), "lr": (0.01,),
               "popularity_weight": (0.0, 0.1, 0.3, 0.5), "min_support": (0, 20, 50)},
 }
 
@@ -57,6 +57,7 @@ def run(variant="full", quick=False):
                          ("No learning-rate decay", {"lr_decay": 1.0})):
         model, ablations[name] = fit_mf(train, val, {**params, **change}, name)
         if name == "No early stopping":
+            ablations[name]["val_rmse"] = ablations[name]["final_val_rmse"]
             results["learning_curve"] = model.history
         del model
 
@@ -70,7 +71,7 @@ def run(variant="full", quick=False):
             ranking_rows.append({"popularity_weight": weight, "min_support": support, **metrics})
             print(f"  popularity weight {weight:<5} min support {support:<4} NDCG@10 {metrics['ndcg']:.4f}  "
                   f"P@10 {metrics['precision']:.4f}  coverage {metrics['coverage']:.4f}")
-    best_ranking = max(ranking_rows, key=lambda row: row["ndcg"])
+    best_ranking = max(ranking_rows, key=lambda row: (round(row["ndcg"], 4), row["min_support"]))
 
     best = {
         "bias": {"reg": bias_reg},
@@ -161,11 +162,9 @@ def benchmark(variant, train, quick):
     bench["python_epoch_s"] = (time.perf_counter() - start) * len(r) / n
     sgd_epoch(u[:n], i[:n], r[:n], mu, bu, bi, P, Q, 0.01, 0.04, 0.01, True, 1)
     threads = numba.get_num_threads()
-    numba.set_num_threads(1)
     start = time.perf_counter()
     sgd_epoch(u, i, r, mu, bu, bi, P, Q, 0.01, 0.04, 0.01, True, 1)
     bench["numba_1_thread_s"] = time.perf_counter() - start
-    numba.set_num_threads(threads)
     start = time.perf_counter()
     sgd_epoch(u, i, r, mu, bu, bi, P, Q, 0.01, 0.04, 0.01, True, threads)
     bench["numba_parallel_s"] = time.perf_counter() - start

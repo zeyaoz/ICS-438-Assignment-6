@@ -19,8 +19,8 @@ HOLDOUT_FRAC = 0.2
 SAMPLE_USERS = 6_000
 
 BIAS_PARAMS = {"reg": 5.0}
-MF_PARAMS = {"n_factors": 128, "lr": 0.01, "reg": 0.04}
-RANKING_PARAMS = {"popularity_weight": 0.1, "min_support": 50}
+MF_PARAMS = {"n_factors": 256, "lr": 0.02, "reg": 0.03}
+RANKING_PARAMS = {"popularity_weight": 0.5, "min_support": 200}
 
 
 def processed_dir(variant="full"):

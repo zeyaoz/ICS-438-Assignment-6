@@ -16,6 +16,8 @@ def main():
     parser.add_argument("-n", type=int, default=config.TOP_K)
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
+    if not 1 <= args.n <= 100:
+        parser.error("-n must be between 1 and 100")
 
     if args.command in ("prepare", "all"):
         data.prepare("full")
@@ -35,7 +37,10 @@ def main():
 def recommend(args):
     recommender = Recommender(args.data)
     user_id = args.user if args.user is not None else recommender.random_user()
-    history, n_rated = recommender.history(user_id)
+    try:
+        history, n_rated = recommender.history(user_id)
+    except KeyError:
+        sys.exit(f"User {user_id} does not exist in the {args.data} data.")
     table, ms = recommender.recommend(user_id, args.n)
     print(f"User {user_id} has rated {n_rated} movies. Highest rated:")
     print(history.to_string(index=False))

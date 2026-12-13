@@ -4,15 +4,15 @@ from tkinter import messagebox, ttk
 
 from .recommender import Recommender
 
-RECOMMENDATION_COLUMNS = {"rank": 50, "title": 360, "year": 60, "genres": 300, "predicted": 80, "ratings": 80}
-HISTORY_COLUMNS = {"title": 360, "year": 60, "genres": 300, "rating": 80}
+RECOMMENDATION_COLUMNS = {"rank": 50, "title": 460, "year": 60, "genres": 340, "predicted": 80, "ratings": 80}
+HISTORY_COLUMNS = {"title": 460, "year": 60, "genres": 340, "rating": 80}
 
 
 class App(tk.Tk):
     def __init__(self, variant):
         super().__init__()
         self.title("Movie Recommender - MovieLens 25M")
-        self.geometry("1000x640")
+        self.geometry("1150x640")
         self.recommender = None
         self.loaded = {}
 
@@ -58,10 +58,11 @@ class App(tk.Tk):
             self.recommender = self.loaded["recommender"]
             for button in self.buttons:
                 button.state(["!disabled"])
-            self.status.config(text=f"Ready. Enter a user ID ({self.recommender.dataset.user_ids[0]}"
-                                    f"-{self.recommender.dataset.user_ids[-1]}).")
+            user_ids = self.recommender.dataset.user_ids
+            self.status.config(text=f"Ready. {len(user_ids):,} users, e.g. user ID {user_ids[0]}.")
         elif "error" in self.loaded:
-            self.status.config(text=f"Could not load the model: {self.loaded['error']}")
+            self.status.config(text="Could not load the model.")
+            messagebox.showerror("Could not load the model", str(self.loaded["error"]))
         else:
             self.after(200, self.check_loaded)
 

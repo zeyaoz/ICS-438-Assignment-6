@@ -1,10 +1,8 @@
-import matplotlib
-
-matplotlib.use("Agg")
-
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import NullLocator
+
+plt.switch_backend("Agg")
 
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
 BLUE = SERIES[0]
@@ -84,44 +82,51 @@ def learning_curve(folder, history):
     ax.plot(epochs, [h["train_rmse"] for h in history], color=SERIES[0], label="Training RMSE")
     ax.plot(epochs, [h["val_rmse"] for h in history], color=SERIES[1], label="Validation RMSE")
     best = min(history, key=lambda h: h["val_rmse"])
+    late = best["epoch"] > len(history) / 2
     ax.axvline(best["epoch"], color=MUTED, linewidth=1.5, linestyle=(0, (6, 4)))
     ax.annotate(f"Best epoch {best['epoch']}: validation RMSE {best['val_rmse']:.4f}", (best["epoch"], 1),
-                xycoords=("data", "axes fraction"), xytext=(5, -10), textcoords="offset points", color=MUTED)
+                xycoords=("data", "axes fraction"), xytext=(-5 if late else 5, -10), textcoords="offset points",
+                ha="right" if late else "left", color=MUTED)
     ax.set_title("Matrix factorization learning curve")
     ax.set_xlabel("Epoch")
     ax.set_ylabel("RMSE")
-    ax.legend(loc="center right")
+    ax.legend(loc="lower left")
     save(fig, folder, "learning_curve.png")
 
 
 def factor_tuning(folder, runs):
     rows = sorted((run for run in runs if run["stage"] == "n_factors"), key=lambda run: run["params"]["n_factors"])
     x = [run["params"]["n_factors"] for run in rows]
-    y = [run["val_rmse"] for run in rows]
-    fig, ax = plt.subplots(figsize=(4.6, 2.8))
-    ax.plot(x, y, color=BLUE, marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5)
-    ax.set_xscale("log", base=2)
-    ax.set_xticks(x, [str(v) for v in x])
-    ax.xaxis.set_minor_locator(NullLocator())
-    best = int(np.argmin(y))
-    ax.annotate(f"{y[best]:.4f}", (x[best], y[best]), xytext=(0, 8), textcoords="offset points", ha="center")
-    ax.set_title("Validation RMSE by number of latent factors")
-    ax.set_xlabel("Latent factors (k)")
-    ax.set_ylabel("Validation RMSE")
+    panels = [("Validation RMSE", [run["val_rmse"] for run in rows], "{:.4f}"),
+              ("Seconds per training epoch", [run["seconds"] / run["epochs"] for run in rows], "{:.2f} s")]
+    fig, axes = plt.subplots(1, 2, figsize=(8, 2.6))
+    for ax, (title, y, fmt) in zip(axes, panels):
+        ax.plot(x, y, color=BLUE, marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5)
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(x, [str(v) for v in x])
+        ax.xaxis.set_minor_locator(NullLocator())
+        ax.margins(x=0.12, y=0.25)
+        for xi, yi in zip(x, y):
+            ax.annotate(fmt.format(yi), (xi, yi), xytext=(0, 8), textcoords="offset points", ha="center")
+        ax.set_title(title)
+        ax.set_xlabel("Latent factors (k)")
+    fig.tight_layout(w_pad=4)
     save(fig, folder, "factor_tuning.png")
 
 
 def ranking_tuning(folder, rows):
-    fig, ax = plt.subplots(figsize=(6, 3))
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3))
     supports = sorted({row["min_support"] for row in rows})
-    for color, support in zip(SERIES, supports):
-        points = sorted((row["popularity_weight"], row["ndcg"]) for row in rows if row["min_support"] == support)
-        label = "no support filter" if support == 0 else f"min. {support} ratings"
-        ax.plot(*zip(*points), color=color, marker="o", markersize=5, markeredgecolor="white", label=label)
-    ax.set_title("Validation NDCG@10 of the re-ranking settings")
-    ax.set_xlabel("Popularity weight")
-    ax.set_ylabel("NDCG@10")
-    ax.legend()
+    for ax, metric, title in zip(axes, ("ndcg", "coverage"),
+                                 ("Validation NDCG@10", "Share of the catalogue that appears in any list")):
+        for color, support in zip(SERIES, supports):
+            points = sorted((row["popularity_weight"], row[metric]) for row in rows if row["min_support"] == support)
+            label = "no support filter" if support == 0 else f"min. {support} ratings"
+            ax.plot(*zip(*points), color=color, marker="o", markersize=5, markeredgecolor="white", label=label)
+        ax.set_title(title)
+        ax.set_xlabel("Popularity weight β")
+    axes[0].legend()
+    fig.tight_layout(w_pad=4)
     save(fig, folder, "ranking_tuning.png")
 
 
