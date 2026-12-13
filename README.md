@@ -24,15 +24,11 @@ The system uses the full **MovieLens 25M** dataset released by GroupLens in Dece
 | Ratings | 25,000,095 |
 | Users | 162,541, each with at least 20 ratings (median 71, maximum 32,202) |
 | Movies | 62,423 in `movies.csv`, 59,047 of them with at least one rating |
-| Rating scale | 0.5–5.0 stars in half-star steps; mean 3.53; 49.8% of ratings are 4.0 or higher |
+| Rating scale | 0.5–5.0 stars in half-star steps, though 70% of ratings are whole stars; mean 3.53; 49.8% of ratings are 4.0 or higher |
 | Density | 0.25% of the user × movie matrix is filled |
 | Popularity skew | the median rated movie has 6 ratings; 13,176 movies have 50 or more; the most-rated 1% of movies hold 48% of all ratings |
 
-<p align="center"><img src="report/figures/dataset_overview.png" width="640"></p>
-
-*Figure 1. Left: ratings are skewed towards 3–4 stars, with whole stars far more common than half stars. Right: movie popularity has an extreme long tail (log–log axes); a few thousand movies receive most ratings while tens of thousands have only a handful.*
-
-Two characteristics shape the design (Table 1, Figure 1). The rating matrix is only 0.25% dense, so it must be stored sparsely and the model must generalize from few observations per movie. Popularity is heavily skewed: the most-rated 1% of movies collect 48% of all ratings, while the median rated movie has only 6 ratings. Rare movies therefore have unreliable estimates, which matters when choosing which movies to recommend (Section 3.6).
+Two characteristics shape the design (Table 1). The rating matrix is only 0.25% dense, so it must be stored sparsely and the model must generalize from few observations per movie. Popularity is heavily skewed: the most-rated 1% of movies collect 48% of all ratings, while the median rated movie has only 6 ratings. Rare movies therefore have unreliable estimates, which matters when choosing which movies to recommend (Section 3.6).
 
 ### 2.2 Technology stack
 
@@ -43,7 +39,6 @@ Two characteristics shape the design (Table 1, Figure 1). The rating matrix is o
 | pandas + PyArrow | Multi-threaded, typed CSV parsing; movie metadata tables |
 | SciPy (sparse) | Compressed sparse row (CSR) user × movie matrices for user histories, masking seen movies and computing metrics |
 | Numba | JIT-compiled, multi-threaded SGD training and prediction kernels (the core learning algorithm) |
-| Matplotlib | Figures for the analysis in this report |
 | Tkinter | Desktop GUI (part of the Python standard library) |
 | requests | Dataset download over certificate-verified HTTPS |
 
@@ -65,7 +60,7 @@ The code is a small package, `recommender/`, driven by `main.py` with the comman
 
 ### 3.3 Evaluation split (`split.split`)
 
-*Why:* the assignment asks to sample test users, redact some of their ratings and predict them, and hyper-parameters must be tuned without touching the test set. *How:* with a fixed seed, 10,000 **validation** users and 10,000 disjoint **test** users are sampled. For each of them, a random 20% of their ratings (at least one) is hidden; their remaining 80% stay in training so the model knows their taste. All ratings of the other 142,541 users are training data. This yields 24,379,697 training, 305,419 validation and 314,979 test ratings. The validation fold drives early stopping, the hyper-parameter search and the re-ranking settings. The test fold is used once, for the final numbers in Section 4. For top-10 evaluation, a hidden rating of 4.0 or more counts as a relevant ("liked") movie. Rating predictions are scored by root-mean-square error (RMSE) and mean absolute error (MAE) on the hidden ratings, and top-10 lists by the metrics defined with Table 3.
+*Why:* the assignment asks to sample test users, redact some of their ratings and predict them, and hyper-parameters must be tuned without touching the test set. *How:* with a fixed seed, 10,000 **validation** users and 10,000 disjoint **test** users are sampled. For each of them, a random 20% of their ratings (at least one) is hidden; their remaining 80% stay in training so the model knows their taste. All ratings of the other 142,541 users are training data. This yields 24,379,697 training, 305,419 validation and 314,979 test ratings. The validation fold drives early stopping, the hyper-parameter search and the re-ranking settings. The test fold is used once, for the final numbers in Section 4. For top-10 evaluation, a hidden rating of 4.0 or more counts as a relevant ("liked") movie. Rating predictions are scored by root-mean-square error (RMSE) and mean absolute error (MAE) on the hidden ratings, and top-10 lists by the metrics defined with Table 4.
 
 ### 3.4 Baseline predictor (`models.BiasBaseline`)
 
@@ -89,19 +84,11 @@ where <i>n<sub>i</sub></i> is the movie's number of training ratings and β is t
 
 ### 3.7 Serving: service, CLI and GUI (`recommender.py`, `main.py`, `gui.py`)
 
-*Why:* loading the ratings and the 232 MB model takes about 1 s, so a long-lived service object should pay that cost once and each query only the cost of scoring. *How:* the `Recommender` class loads the cached ratings, the movie table and the trained model once (about 1 s), then answers a query in about 9 ms. `python main.py recommend --user 1` prints the user's highest-rated movies followed by the ten recommendations. Each CLI call is a new process, so it pays the 1 s load and a cold first query (about 75 ms). `python main.py gui` opens the Tkinter window in Figure 2. The model loads in a background thread so the window appears immediately, and invalid user IDs produce an error dialog instead of a crash.
-
-<p align="center"><img src="report/figures/gui.png" width="680"></p>
-
-*Figure 2. The Tkinter GUI for user 1 on the full dataset. Top: the ten recommendations with their predicted rating and number of ratings in the full dataset. Bottom: the user's highest-rated movies, so the recommendations can be judged against the user's taste.*
+*Why:* loading the ratings and the 232 MB model takes about 1 s, so a long-lived service object should pay that cost once and each query only the cost of scoring. *How:* the `Recommender` class loads the cached ratings, the movie table and the trained model once (about 1 s), then answers a query in about 9 ms. `python main.py recommend --user 1` prints the ten recommendations as a table, together with the response time. Each CLI call is a new process, so it pays the 1 s load and a cold first query (about 75 ms). `python main.py gui` opens a Tkinter window with a user ID field, a Recommend button and a table of the ten recommendations, and its status line shows the response time of each query. The model loads in a background thread, so the window appears immediately and the button is enabled once loading has finished. An invalid user ID produces an error dialog in the GUI and a short message in the CLI instead of a crash.
 
 ## 4. Results and Analysis
 
-All test-set numbers in this section come from one run of `python main.py evaluate` on the 10,000 test users (Figure 3). Their 314,979 hidden ratings were not used for training or for any tuning decision. Validation numbers, the user-1 examples, timings and memory figures come from the tuning run, the training log and separate checks, as noted where they appear.
-
-<p align="center"><img src="report/figures/model_comparison.png" width="680"></p>
-
-*Figure 3. Test results of the final system (blue) and the baselines (gray). Left: rating prediction error. Right: quality of the top-10 lists.*
+All test-set numbers in this section come from one run of `python main.py evaluate` on the 10,000 test users. Their 314,979 hidden ratings were not used for training or for any tuning decision. Validation numbers, the user-1 examples, timings and memory measurements come from the tuning run, the training log and separate checks, as noted where they appear.
 
 ### 4.1 Rating prediction
 
@@ -115,15 +102,23 @@ All test-set numbers in this section come from one run of `python main.py evalua
 
 Matrix factorization misses a hidden rating by 0.57 stars on average (MAE 0.574; the RMSE of 0.760 weights large misses more). It cuts the RMSE of the bias baseline by 12.6%, so the learned taste vectors capture individual preferences beyond "this user rates generously" and "this movie is well liked". Test RMSE is 0.007 higher than the validation RMSE of the same model (0.7530, from the training log). However, the bias baseline, which has almost nothing tuned, shows a larger gap between the two user groups (0.8547 on validation, 0.8691 on test). This suggests that the gap comes mostly from harder test users rather than from overfitting to the validation set.
 
-<p align="center"><img src="report/figures/rmse_by_activity.png" width="560"></p>
+*Table 3. Test RMSE grouped by the number of training ratings of the user. Each row covers the hidden test ratings of the test users in that group. The last column is the reduction of the bias baseline's RMSE by matrix factorization.*
 
-*Figure 4. Test RMSE grouped by the number of training ratings of the user (final model in blue, bias baseline in gray).*
+| Training ratings of the user | Hidden test ratings | Bias baseline | Matrix factorization | Reduction |
+|---|---|---|---|---|
+| Fewer than 25 | 9,432 | 0.9528 | 0.8790 | 7.7% |
+| 25–49 | 22,658 | 0.9113 | 0.8299 | 8.9% |
+| 50–99 | 39,623 | 0.8880 | 0.7896 | 11.1% |
+| 100–249 | 79,624 | 0.8751 | 0.7638 | 12.7% |
+| 250–499 | 65,983 | 0.8561 | 0.7411 | 13.4% |
+| 500–999 | 58,439 | 0.8503 | 0.7318 | 13.9% |
+| 1,000 or more | 39,220 | 0.8398 | 0.7201 | 14.3% |
 
-Figure 4 shows who benefits. For users with fewer than 25 training ratings, matrix factorization improves on the bias baseline by 0.074 (0.879 vs. 0.953). For users with 1,000 or more, it improves by 0.120 (0.720 vs. 0.840). A taste vector needs many ratings to be estimated, while a user bias is reliable after a handful, so light users gain less. This is the usual cold-start weakness of collaborative filtering.
+Table 3 shows who benefits. For users with fewer than 25 training ratings, matrix factorization improves on the bias baseline by 0.074 (0.879 vs. 0.953). For users with 1,000 or more, it improves by 0.120 (0.720 vs. 0.840), and the gain grows with every step in between. A taste vector needs many ratings to be estimated, while a user bias is reliable after a handful, so light users gain less. This is the usual cold-start weakness of collaborative filtering.
 
 ### 4.2 Top-10 recommendations
 
-*Table 3. Top-10 quality for the 9,846 test users who have at least one hidden rating of 4.0 or more. A hit is a recommended movie that the user rated 4.0 or higher in the hidden set. P@10 (precision) is the share of the ten recommendations that are hits, and R@10 (recall) the share of the user's liked hidden movies that are recommended. NDCG@10 (normalized discounted cumulative gain) weights a hit at rank r by 1/log<sub>2</sub>(r + 1) and divides by the best possible score, so it rewards hits near the top [4]. HR@10 is the share of users with at least one hit. Coverage is the share of the 58,841 movies with training ratings that appear in at least one list. The last column is the average number of training ratings of the recommended movies.*
+*Table 4. Top-10 quality for the 9,846 test users who have at least one hidden rating of 4.0 or more. A hit is a recommended movie that the user rated 4.0 or higher in the hidden set. P@10 (precision) is the share of the ten recommendations that are hits, and R@10 (recall) the share of the user's liked hidden movies that are recommended. NDCG@10 (normalized discounted cumulative gain) weights a hit at rank r by 1/log<sub>2</sub>(r + 1) and divides by the best possible score, so it rewards hits near the top [4]. HR@10 is the share of users with at least one hit. Coverage is the share of the 58,841 movies with training ratings that appear in at least one list. The last column is the average number of training ratings of the recommended movies.*
 
 | Ranking method | P@10 | R@10 | NDCG@10 | HR@10 | Coverage | Avg. ratings of a recommended movie |
 |---|---|---|---|---|---|---|
@@ -136,13 +131,13 @@ The final system finds at least one movie the user rated 4.0 or higher among its
 
 ### 4.3 Why the results are good or bad
 
-**What works.** The latent factors carry real personal signal (Table 2, Figure 4), and the re-ranked lists beat a strong popularity baseline on every top-10 metric. Figure 2 shows an example. User 1's favorites are art-house and cult films (Pulp Fiction, Requiem for a Dream, In the Mood for Love). The final list holds acclaimed, mostly dark dramas and thrillers (Fight Club, American Beauty, The Usual Suspects, Memento), each with a predicted rating of 4.4–4.9. The most-popular list for the same user would instead include Jurassic Park and Forrest Gump, which the model predicts at 3.1 and 3.5 stars.
+**What works.** The latent factors carry real personal signal (Tables 2 and 3), and the re-ranked lists beat a strong popularity baseline on every top-10 metric (Table 4). For example, user 1's favorites are art-house and cult films (Pulp Fiction, Requiem for a Dream, In the Mood for Love). The final list holds acclaimed, mostly dark dramas and thrillers (Fight Club, American Beauty, The Usual Suspects, Memento), each with a predicted rating of 4.4–4.9. The most-popular list for the same user would instead include Jurassic Park and Forrest Gump, which the model predicts at 3.1 and 3.5 stars.
 
 **Why ranking by predicted rating fails.** For user 1, the raw ranking includes a Soviet TV mini-series with 136 training ratings and an anime film with 65, both predicted at 4.7. Such rare titles get high but unreliable predictions, but they explain only part of the failure: removing every movie with fewer than 200 ratings raises validation NDCG@10 only from 0.055 to 0.081 (Section 5.3). The larger problem is exposure. Ranking by predicted rating favors well-liked but less-watched films (9,200 training ratings on average, against 51,575 in the final lists), and users rarely have hidden ratings for those, so test NDCG@10 is only 0.056. The bias-only ranking is worse (0.009). It shows every user the same niche, highly rated titles, such as Planet Earth II, Band of Brothers and Twin Peaks.
 
 **What the popularity prior costs.** The prior that fixes these lists also makes them conservative. Of the final recommendations, 45% also appear in the user's most-popular list, only 0.93% of the movies with training ratings appear in any evaluated user's list, and 15.5% of the recommended movies have a predicted rating below 4.0. The prior trades some predicted enjoyment for movies the user is likely to want to watch.
 
-**What the metrics cannot see.** Hidden ratings exist only for movies users chose to watch, so offline evaluation rewards popular movies: the most-popular baseline scores 0.155 NDCG@10 without any personalization. Part of the measured gain from the prior is this bias, and only an online test with real users could separate the two. The hold-out is also random rather than chronological, so the model sometimes learns from ratings made after the ones it predicts, which flatters every method in Tables 2 and 3.
+**What the metrics cannot see.** Hidden ratings exist only for movies users chose to watch, so offline evaluation rewards popular movies: the most-popular baseline scores 0.155 NDCG@10 without any personalization. Part of the measured gain from the prior is this bias, and only an online test with real users could separate the two. The hold-out is also random rather than chronological, so the model sometimes learns from ratings made after the ones it predicts, which flatters every method in Tables 2 to 4.
 
 ### 4.4 How to improve
 
@@ -162,7 +157,7 @@ The final system finds at least one movie the user rated 4.0 or higher among its
 
 ### 5.1 System efficiency
 
-*Table 4. Efficiency measurements from `python main.py experiments` (laptop with an Intel i7-13650HX, 14 cores / 20 threads, 16 GB RAM, other applications open). Memory is in MiB (2<sup>20</sup> bytes).*
+*Table 5. Efficiency measurements from `python main.py experiments` (laptop with an Intel i7-13650HX, 14 cores / 20 threads, 16 GB RAM, other applications open). Memory is in MiB (2<sup>20</sup> bytes).*
 
 | Step | Straightforward version | Optimized version | Gain |
 |---|---|---|---|
@@ -170,11 +165,7 @@ The final system finds at least one movie the user rated 4.0 or higher among its
 | One SGD epoch over 24.4M ratings (*k* = 256) | Pure Python: about 23,800 s (6.6 hours, extrapolated from 20,000 ratings) | Numba, 1 thread: 21.8 s. Numba, 20 threads (Hogwild): 3.8 s (1.3–1.5 s in parts of the tuning run) | about 6,300× |
 | Top 10 of 62,423 scores | Full `np.argsort`: 5.3 ms | `np.argpartition`, then sort only 10: 0.47 ms | 11× |
 
-<p align="center"><img src="report/figures/efficiency.png" width="680"></p>
-
-*Figure 5. The two largest efficiency gains. Left: loading the ratings. Right: one training epoch (log scale).*
-
-Each optimization (Table 4, Figure 5) removes a bottleneck that would otherwise have blocked the next step:
+Each optimization (Table 5) removes a bottleneck that would otherwise have blocked the next step:
 
 - **Compact, typed data.** A rating takes 12 bytes (int32 user, int32 movie, float32 rating) instead of 32 bytes for pandas' default 64-bit columns. Parsing only the needed columns with the multi-threaded PyArrow reader is 4.8× faster, and the binary cache loads the ratings in a quarter of a second on every later run.
 - **Compiled, parallel training.** The SGD loop is inherently sequential per rating and cannot be vectorized with NumPy, so Numba compiles it. Splitting the shuffled ratings across 20 threads gave a further 5.8× in the benchmark, well short of 20×. In long stretches of the same tuning run, a *k* = 256 epoch took about 1.4 s, about 15× faster than one thread, so the benchmark caught the machine in a slow period (Section 5.4). The ratings are cut into 20 equal chunks, so an epoch waits for its slowest thread: a thread on one of the 8 slower efficiency cores, or one that shares a core with another program, holds up the whole epoch.
@@ -184,9 +175,9 @@ Each optimization (Table 4, Figure 5) removes a bottleneck that would otherwise 
 
 ### 5.2 Model tuning
 
-Hyper-parameters were tuned by coordinate descent on validation RMSE. One parameter is varied over a grid while the others stay fixed, the best value is kept, and the search moves on to the next parameter. Every run trains for up to 40 epochs with early stopping. A first pass started from *k* = 128, η = 0.01, λ = 0.04 and ended at *k* = 256, η = 0.02, λ = 0.03, lowering validation RMSE from 0.7669 to 0.7530. Those values are now the defaults in `config.py`. A second pass (Table 5) re-tested each parameter around them, including a learning rate twice as large as any in the first grid. It confirmed the same setting.
+Hyper-parameters were tuned by coordinate descent on validation RMSE. One parameter is varied over a grid while the others stay fixed, the best value is kept, and the search moves on to the next parameter. Every run trains for up to 40 epochs with early stopping. A first pass started from *k* = 128, η = 0.01, λ = 0.04 and ended at *k* = 256, η = 0.02, λ = 0.03, lowering validation RMSE from 0.7669 to 0.7530. Those values are now the defaults in `config.py`. A second pass (Table 6) re-tested each parameter around them, including a learning rate twice as large as any in the first grid. It confirmed the same setting.
 
-*Table 5. Second tuning pass. Each row changes one hyper-parameter while the others stay at the chosen values (k = 256, η = 0.02, λ = 0.03). The chosen value is in bold.*
+*Table 6. Second tuning pass. Each row changes one hyper-parameter while the others stay at the chosen values (k = 256, η = 0.02, λ = 0.03). The chosen value is in bold.*
 
 | Parameter | Validation RMSE for each value tried |
 |---|---|
@@ -195,13 +186,9 @@ Hyper-parameters were tuned by coordinate descent on validation RMSE. One parame
 | Learning rate η | 0.01: 0.7550 · **0.02: 0.7529** · 0.04: 0.7583 |
 | Bias-baseline λ<sub>0</sub> | 1: 0.8549 · 2: 0.8547 · **5: 0.8547** · 10: 0.8552 · 20: 0.8568 |
 
-<p align="center"><img src="report/figures/factor_tuning.png" width="640"></p>
+More latent factors keep helping, but less each time: each doubling of *k* lowered validation RMSE by 0.0027, then 0.0022, then 0.0016. The average time per epoch was 0.24, 0.33, 0.91 and 3.25 s for *k* = 32, 64, 128 and 256. The last value is inflated by the slow periods described in Section 5.4; other *k* = 256 epochs took about 1.4 s. We stopped at *k* = 256. Doubling again would roughly double the time per epoch and add 0.4–0.7 GiB (the larger factor matrices and their best-epoch copies) to the 1.7 GiB that training already needs, on a laptop with only about 2 GB free, for an expected gain of about 0.001.
 
-*Figure 6. More latent factors keep helping, but less each time (−0.0027, −0.0022, then −0.0016 per doubling). The average time per epoch rises from 0.24 s at k = 32 to 3.25 s at k = 256; the last step is inflated by the slow periods described in Section 5.4 (other k = 256 epochs took about 1.4 s).*
-
-We stopped at *k* = 256 (Figure 6). Doubling again would roughly double the time per epoch and add 0.4–0.7 GiB (the larger factor matrices and their best-epoch copies) to the 1.7 GiB that training already needs, on a laptop with only about 2 GB free, for an expected gain of about 0.001.
-
-*Table 6. Ablations of the final configuration (validation RMSE, all from the tuning run). The final model, retrained with the same settings by `python main.py train`, reached 0.7530; differences of 0.0001 are run-to-run noise.*
+*Table 7. Ablations of the final configuration (validation RMSE, all from the tuning run). The final model, retrained with the same settings by `python main.py train`, reached 0.7530; differences of 0.0001 are run-to-run noise.*
 
 | Variant | Validation RMSE | Change |
 |---|---|---|
@@ -210,19 +197,24 @@ We stopped at *k* = 256 (Figure 6). Doubling again would roughly double the time
 | No bias terms (only μ + <i>p<sub>u</sub><sup>⊤</sup>q<sub>i</sub></i>) | 0.7574 | +0.0045 |
 | No early stopping (all 40 epochs, last epoch kept) | 0.7530 | +0.0001, within run-to-run noise |
 
-<p align="center"><img src="report/figures/learning_curve.png" width="440"></p>
-
-*Figure 7. Training and validation RMSE of the final configuration over 40 epochs. After epoch 20, when the decayed learning rate is down to about 38% of its starting value, validation RMSE improves by only 0.002 more.*
-
-The learning-rate decay matters most (Table 6, Figure 7): with a constant rate the model starts memorizing the training ratings after 13 epochs. Early stopping never triggered for the final configuration, because the decaying rate makes training converge before it overfits. It did stop the aggressive settings (λ = 0.02 after 14 epochs, constant rate after 16) and once ended a run on a noisy plateau (*k* = 128 at epoch 35, best epoch 32). It saves time and keeps the best epoch, so it stays as a safety net. The separate user and movie biases are cheap and remove 0.004 RMSE that the latent factors would otherwise have to absorb.
+The learning-rate decay matters most (Table 7): with a constant rate the model starts memorizing the training ratings after 13 epochs. With the decay, the rate in epoch 20 is about 38% of its starting value, and over the remaining 20 epochs validation RMSE improves by only 0.002. Early stopping never triggered for the final configuration, because the decaying rate makes training converge before it overfits. It did stop the aggressive settings (λ = 0.02 after 14 epochs, constant rate after 16) and once ended a run on a noisy plateau (*k* = 128 at epoch 35, best epoch 32). It saves time and keeps the best epoch, so it stays as a safety net. The separate user and movie biases are cheap and remove 0.004 RMSE that the latent factors would otherwise have to absorb.
 
 ### 5.3 Ranking optimization
 
-<p align="center"><img src="report/figures/ranking_tuning.png" width="680"></p>
+*Table 8. Validation results of the re-ranking grid for each popularity weight β, without a support filter and with the filter that keeps only movies with at least 200 ratings. The filters with 20, 50 and 100 ratings lie between these two. Coverage is the share of the 58,841 movies with training ratings that appear in at least one list. The chosen setting is in bold.*
 
-*Figure 8. Validation NDCG@10 (left) and coverage of the movies with training ratings (right) for every combination of popularity weight β and minimum number of ratings.*
+| Popularity weight β | NDCG@10, no filter | NDCG@10, ≥ 200 ratings | Coverage, no filter | Coverage, ≥ 200 ratings |
+|---|---|---|---|---|
+| 0 (predicted rating only) | 0.0547 | 0.0807 | 7.45% | 5.65% |
+| 0.05 | 0.1284 | 0.1338 | 6.03% | 4.76% |
+| 0.1 | 0.1650 | 0.1658 | 4.20% | 3.72% |
+| 0.2 | 0.1886 | 0.1886 | 2.22% | 2.19% |
+| 0.3 | 0.1952 | 0.1952 | 1.48% | 1.48% |
+| **0.5** | 0.1984 | **0.1984** | 0.85% | **0.85%** |
+| 0.75 | 0.1972 | 0.1972 | 0.57% | 0.57% |
+| 1 | 0.1944 | 0.1944 | 0.43% | 0.43% |
 
-The popularity prior is the most effective single change in the project (Figure 8). On the validation users, NDCG@10 rises from 0.055 without it to 0.198 at β = 0.5, then falls slightly as the lists move toward the most-popular list (0.194 at β = 1). The price is diversity: the share of the movies with training ratings that appear in at least one list drops from 7.5% to 0.85%. The support filter helps mainly when the prior is weak or absent (NDCG 0.055 → 0.081 with at least 200 ratings at β = 0). From β = 0.2 on, the prior already keeps rare movies out of the top ten, and at β = 0.5 every filter produces exactly the same validation lists. The tie is broken towards the largest filter (200 ratings) as a safeguard; it can only matter for users who have already rated most popular films. The final system therefore uses β = 0.5 and at least 200 ratings.
+The popularity prior is the most effective single change in the project (Table 8). On the validation users, NDCG@10 rises from 0.055 without it to 0.198 at β = 0.5, then falls slightly as the lists move toward the most-popular list (0.194 at β = 1). The price is diversity: the share of the movies with training ratings that appear in at least one list drops from 7.5% to 0.85%. The support filter helps mainly when the prior is weak or absent (NDCG 0.055 → 0.081 with at least 200 ratings at β = 0). From β = 0.2 on, the prior already keeps almost all rare movies out of the top ten, so the filter changes NDCG@10 by less than 0.0001, and at β = 0.5 every filter produces exactly the same validation lists. The tie is broken towards the largest filter (200 ratings) as a safeguard; it can only matter for users who have already rated most popular films. The final system therefore uses β = 0.5 and at least 200 ratings.
 
 ### 5.4 Failed attempts and dead ends
 
@@ -230,9 +222,9 @@ The popularity prior is the most effective single change in the project (Figure 
 - **Support filter as the fix.** Removing movies with fewer than 200 ratings helped (0.081), but it closed less than a fifth of the gap to the popularity prior.
 - **Strong popularity weights.** β = 0.75 and 1 lowered validation NDCG@10 slightly (0.197, 0.194) and cut coverage further (0.57%, 0.43%), pushing the lists toward the most-popular list.
 - **A predicted-rating floor.** In a one-off check that is not part of the repository's code, we re-ranked the final model's validation lists so that movies with a predicted rating below 4.0 come after all others. It cut such movies from 15.4% to 5.0% of the lists and tripled coverage (0.85% → 2.49%), but lowered NDCG@10 by 3.3% (0.1989 → 0.1923). Our selection rule (highest validation NDCG) rejects it, although it is a reasonable choice when confident predictions matter more (Section 4.4).
-- **Other learning rates and regularization strengths.** η = 0.04, λ = 0.02 (overfits) and λ ≥ 0.04 (underfits) were all worse (Table 5). In the first pass, λ = 0.05 and 0.06 underfit (0.7764 and 0.7870), and η = 0.005 had not converged after 40 epochs (0.7726).
-- **Constant learning rate and no biases.** Both are measurably worse (Table 6).
-- **Bias-only ranking.** Ranking by μ + <i>b<sub>u</sub></i> + <i>b<sub>i</sub></i> gives every user the same niche, highly rated titles, such as Planet Earth II, Band of Brothers and Twin Peaks (test NDCG@10 0.009, Table 3).
+- **Other learning rates and regularization strengths.** η = 0.04, λ = 0.02 (overfits) and λ ≥ 0.04 (underfits) were all worse (Table 6). In the first pass, λ = 0.05 and 0.06 underfit (0.7764 and 0.7870), and η = 0.005 had not converged after 40 epochs (0.7726).
+- **Constant learning rate and no biases.** Both are measurably worse (Table 7).
+- **Bias-only ranking.** Ranking by μ + <i>b<sub>u</sub></i> + <i>b<sub>i</sub></i> gives every user the same niche, highly rated titles, such as Planet Earth II, Band of Brothers and Twin Peaks (test NDCG@10 0.009, Table 4).
 - **Pure Python and single-threaded training.** The literal SGD loop would need about 6.6 hours per epoch. Even compiled, one thread needs 22 s per epoch, which would have made each 40-epoch run at *k* = 256 take about 15 minutes.
 - **Timing on a busy machine.** Epoch times depend strongly on the state of the laptop. The first tuning pass ran while other heavy jobs used the CPU, and epoch times for a single configuration varied between 1.5 s and 5.7 s, so first-pass timings are not used. The second pass was not clean either: with other desktop applications keeping about 2.5 cores busy, the same *k* = 256 epoch took either about 1.4 s or about 3.3 s, in long stretches. We did not isolate the cause; since every epoch waits for its slowest thread (Section 5.1), one disturbed thread is enough. Tuning timings come from the second pass, and training and serving timings from the final `train` and `evaluate` runs. All of them are upper bounds for an idle machine.
 
@@ -271,13 +263,12 @@ pip install -r requirements.txt
 python main.py prepare        # download ml-25m.zip (262 MB, MD5 checked) and build the binary cache
 python main.py experiments    # hyper-parameter search, ablations, efficiency benchmarks (about 30 min)
 python main.py train          # train the final models with the best parameters
-python main.py evaluate       # test-set metrics, latency and figures
+python main.py evaluate       # test-set metrics and latency
 python main.py recommend --user 1
 python main.py gui
-python main.py all            # prepare, experiments, train, evaluate
 ```
 
-Add `--data sample` to any command to work on a 6,000-user subset. With `--quick`, which shrinks the experiment grids and the number of epochs, `experiments`, `train` and `evaluate` on the sample take about a minute once the full dataset has been prepared. `--quick` replaces the tuned parameters and figures of the data it runs on, so use it only with `--data sample`. Python 3.10 or newer is required; the GUI also needs Tkinter, which ships with the standard Python installers and Anaconda.
+`prepare` must run first, and `train` must run before `evaluate`, `recommend` and `gui`. `experiments` is optional, because `config.py` already holds the tuned parameters. A run of `experiments` saves its own choice to `artifacts/best_params.json`, which then takes precedence. Python 3.10 or newer is required; the GUI also needs Tkinter, which ships with the standard Python installers and Anaconda.
 
 | File | Purpose |
 |---|---|
@@ -291,5 +282,4 @@ Add `--data sample` to any command to work on a 6,000-user subset. With `--quick
 | `recommender/pipeline.py` | Training and test evaluation |
 | `recommender/recommender.py` | Recommendation service used by the CLI and the GUI |
 | `recommender/gui.py` | Tkinter GUI |
-| `recommender/plots.py` | Figures for this report |
 | `report/report.pdf` | This report as a PDF |
