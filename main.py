@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from recommender import config, data, experiments, gui, pipeline
+from recommender import config, data, experiments, pipeline
 from recommender.recommender import Recommender
 
 COMMANDS = ["prepare", "experiments", "train", "evaluate", "recommend", "gui", "all"]
@@ -31,6 +31,8 @@ def main():
     if args.command == "recommend":
         recommend(args)
     if args.command == "gui":
+        from recommender import gui
+
         gui.run(args.data)
 
 

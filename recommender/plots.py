@@ -1,6 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import NullLocator
+from matplotlib.ticker import NullLocator, PercentFormatter
 
 plt.switch_backend("Agg")
 
@@ -97,18 +97,19 @@ def learning_curve(folder, history):
 def factor_tuning(folder, runs):
     rows = sorted((run for run in runs if run["stage"] == "n_factors"), key=lambda run: run["params"]["n_factors"])
     x = [run["params"]["n_factors"] for run in rows]
-    panels = [("Validation RMSE", [run["val_rmse"] for run in rows], "{:.4f}", 1),
-              ("Seconds per training epoch", [run["seconds"] / run["epochs"] for run in rows], "{:.2f} s", -1)]
+    panels = [("Validation RMSE", [run["val_rmse"] for run in rows], "{:.4f}", 6),
+              ("Seconds per training epoch (average)", [run["seconds"] / run["epochs"] for run in rows], "{:.2f} s",
+               -6)]
     fig, axes = plt.subplots(1, 2, figsize=(8, 2.6))
-    for ax, (title, y, fmt, side) in zip(axes, panels):
+    for ax, (title, y, fmt, dy) in zip(axes, panels):
         ax.plot(x, y, color=BLUE, marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5)
         ax.set_xscale("log", base=2)
         ax.set_xticks(x, [str(v) for v in x])
         ax.xaxis.set_minor_locator(NullLocator())
         ax.margins(x=0.15, y=0.25)
         for xi, yi in zip(x, y):
-            ax.annotate(fmt.format(yi), (xi, yi), xytext=(8 * side, 6), textcoords="offset points",
-                        ha="left" if side > 0 else "right")
+            ax.annotate(fmt.format(yi), (xi, yi), xytext=(8, dy), textcoords="offset points",
+                        va="bottom" if dy > 0 else "top")
         ax.set_title(title)
         ax.set_xlabel("Latent factors (k)")
     fig.tight_layout(w_pad=4)
@@ -119,7 +120,7 @@ def ranking_tuning(folder, rows):
     fig, axes = plt.subplots(1, 2, figsize=(9, 3))
     supports = sorted({row["min_support"] for row in rows})
     for ax, metric, title in zip(axes, ("ndcg", "coverage"),
-                                 ("Validation NDCG@10", "Share of the catalog that appears in any list")):
+                                 ("Validation NDCG@10", "Coverage: share of rated movies in any list")):
         for color, support in zip(SERIES, supports):
             points = sorted((row["popularity_weight"], row[metric]) for row in rows if row["min_support"] == support)
             label = "no support filter" if support == 0 else f"min. {support} ratings"
@@ -127,6 +128,7 @@ def ranking_tuning(folder, rows):
         ax.set_title(title)
         ax.set_xlabel("Popularity weight β")
     axes[0].legend()
+    axes[1].yaxis.set_major_formatter(PercentFormatter(1))
     fig.tight_layout(w_pad=4)
     save(fig, folder, "ranking_tuning.png")
 
@@ -166,7 +168,7 @@ def model_comparison(folder, results, rating_highlight, ranking_highlight):
 def rmse_by_activity(folder, rows, names):
     fig, ax = plt.subplots(figsize=(6, 2.8))
     x = np.arange(len(rows))
-    for color, name in zip(SERIES, names):
+    for color, name in zip((BLUE, NEUTRAL), names):
         ax.plot(x, [row[name] for row in rows], color=color, marker="o", markersize=6, markeredgecolor="white",
                 label=name)
     ax.set_xticks(x, [row["bucket"] for row in rows])

@@ -44,34 +44,35 @@ class Dataset:
 
 def download():
     zip_path = config.RAW_DIR / "ml-25m.zip"
-    if zip_path.exists():
-        return zip_path
-    import requests
+    if not zip_path.exists():
+        import requests
 
-    config.RAW_DIR.mkdir(parents=True, exist_ok=True)
-    part = zip_path.with_suffix(".part")
+        config.RAW_DIR.mkdir(parents=True, exist_ok=True)
+        part = zip_path.with_suffix(".part")
+        with requests.get(config.ML25M_URL, stream=True, timeout=60) as response:
+            response.raise_for_status()
+            with open(part, "wb") as f:
+                for chunk in response.iter_content(1 << 20):
+                    f.write(chunk)
+        part.replace(zip_path)
     md5 = hashlib.md5()
-    with requests.get(config.ML25M_URL, stream=True, timeout=60) as response:
-        response.raise_for_status()
-        with open(part, "wb") as f:
-            for chunk in response.iter_content(1 << 20):
-                f.write(chunk)
-                md5.update(chunk)
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            md5.update(chunk)
     if md5.hexdigest() != config.ML25M_MD5:
-        part.unlink()
-        raise IOError("Checksum mismatch for ml-25m.zip")
-    part.replace(zip_path)
+        raise IOError(f"Checksum mismatch for {zip_path}. Delete it and run prepare again.")
     return zip_path
 
 
 def extract(zip_path):
     config.ML25M_DIR.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path) as archive:
-        for name in ("ratings.csv", "movies.csv"):
+        for name in ("movies.csv", "ratings.csv"):
             target = config.ML25M_DIR / name
-            if not target.exists():
-                with archive.open(f"ml-25m/{name}") as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst, 1 << 20)
+            part = target.with_suffix(".part")
+            with archive.open(f"ml-25m/{name}") as src, open(part, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+            part.replace(target)
 
 
 def read_movies():

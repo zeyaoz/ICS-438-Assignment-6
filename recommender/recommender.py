@@ -30,7 +30,7 @@ class Recommender:
         table = pd.DataFrame({
             "rank": np.arange(1, len(top) + 1),
             "title": movies["title"].to_numpy(),
-            "year": movies["year"].to_numpy(),
+            "year": movies["year"].astype(str).replace("0", "").to_numpy(),
             "genres": movies["genres"].str.replace("|", ", ").to_numpy(),
             "predicted": clip(predicted[top]).astype(float).round(2),
             "ratings": movies["n_ratings"].to_numpy(),
@@ -46,7 +46,7 @@ class Recommender:
         movies = self.dataset.movies.iloc[items[order]]
         table = pd.DataFrame({
             "title": movies["title"].to_numpy(),
-            "year": movies["year"].to_numpy(),
+            "year": movies["year"].astype(str).replace("0", "").to_numpy(),
             "genres": movies["genres"].str.replace("|", ", ").to_numpy(),
             "rating": ratings[order],
         })

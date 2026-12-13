@@ -58,7 +58,7 @@ def evaluate(variant="full"):
     report(results)
     figures = config.figures_dir(variant)
     plots.model_comparison(figures, results, FINAL_RATING_MODEL, FINAL_RANKER)
-    plots.rmse_by_activity(figures, results["by_activity"], ["Bias baseline", FINAL_RATING_MODEL])
+    plots.rmse_by_activity(figures, results["by_activity"], [FINAL_RATING_MODEL, "Bias baseline"])
     return results
 
 
