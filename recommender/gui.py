@@ -1,4 +1,4 @@
-#This module is a small Tkinter window that shows the 10 recommendations for a user.
+#Shows the 10 recommendations for a user in a small Tkinter window.
 
 import threading
 import tkinter as tk
@@ -6,84 +6,84 @@ from tkinter import messagebox, ttk
 
 from .recommender import Recommender
 
-#This dictionary gives each table column and its width in pixels.
-COLUMNS = {"rank": 50, "title": 460, "year": 60, "genres": 340, "predicted": 80, "ratings": 80}
+#Maps each table column to its width in pixels.
+COLUMN_WIDTHS = {"rank": 50, "title": 460, "year": 60, "genres": 340, "predicted": 80, "ratings": 80}
 
 
-#This class is the main window of the graphical interface.
+#Builds the main window, which shows the recommendations for the entered user ID.
 class App(tk.Tk):
-    #The constructor builds the window and starts loading the model in the background.
+    #Builds the window and starts loading the model in the background.
     def __init__(self):
         super().__init__()
         self.title("Movie Recommender - MovieLens 25M")
-        #These stay empty until the background thread has loaded the model or failed to load it.
+        #The recommender and the error stay None until the background thread finishes or fails to load the model.
         self.recommender = None
         self.error = None
 
         #The top bar holds the user ID field, the button, and the status text.
-        bar = ttk.Frame(self, padding=10)
-        bar.pack(fill="x")
-        ttk.Label(bar, text="User ID:").pack(side="left")
-        self.user = tk.StringVar()
-        entry = ttk.Entry(bar, textvariable=self.user, width=12)
-        entry.pack(side="left", padx=6)
+        top_bar = ttk.Frame(self, padding=10)
+        top_bar.pack(fill="x")
+        ttk.Label(top_bar, text="User ID:").pack(side="left")
+        self.user_id_text = tk.StringVar()
+        user_id_entry = ttk.Entry(top_bar, textvariable=self.user_id_text, width=12)
+        user_id_entry.pack(side="left", padx=6)
         #Pressing Enter in the user ID field works like the Recommend button.
-        entry.bind("<Return>", lambda event: self.show())
+        user_id_entry.bind("<Return>", lambda event: self.show_recommendations())
         #The button stays disabled until the model has loaded.
-        self.button = ttk.Button(bar, text="Recommend", command=self.show)
-        self.button.pack(side="left", padx=3)
-        self.button.state(["disabled"])
-        self.status = ttk.Label(bar, text="Loading model...")
-        self.status.pack(side="right")
+        self.recommend_button = ttk.Button(top_bar, text="Recommend", command=self.show_recommendations)
+        self.recommend_button.pack(side="left", padx=3)
+        self.recommend_button.state(["disabled"])
+        self.status_label = ttk.Label(top_bar, text="Loading model...")
+        self.status_label.pack(side="right")
 
         #The table below the bar has one row for each recommended movie.
-        frame = ttk.LabelFrame(self, text="Top 10 recommendations", padding=6)
-        frame.pack(fill="both", expand=True, padx=10, pady=5)
-        self.table = ttk.Treeview(frame, columns=list(COLUMNS), show="headings", height=10)
-        for name, width in COLUMNS.items():
+        table_frame = ttk.LabelFrame(self, text="Top 10 recommendations", padding=6)
+        table_frame.pack(fill="both", expand=True, padx=10, pady=5)
+        self.table = ttk.Treeview(table_frame, columns=list(COLUMN_WIDTHS), show="headings", height=10)
+        for name, width in COLUMN_WIDTHS.items():
             self.table.heading(name, text=name.capitalize())
             self.table.column(name, width=width, anchor="w" if name in ("title", "genres") else "center")
         self.table.pack(fill="both", expand=True)
 
-        #Loading takes a moment, so it runs in a background thread while the window stays responsive.
-        threading.Thread(target=self.load, daemon=True).start()
-        #The window checks every 200 milliseconds whether the loading has finished.
+        #Loads the model in a background thread, so the window stays responsive in the meantime.
+        threading.Thread(target=self.load_recommender, daemon=True).start()
+        #Checks every 200 milliseconds whether the loading has finished.
         self.after(200, self.check_loaded)
 
-    #This method runs in the background thread and stores either the recommender or the error.
-    def load(self):
+    #Runs in the background thread and stores either the recommender or the error.
+    def load_recommender(self):
         try:
             self.recommender = Recommender()
         except Exception as error:
             self.error = error
 
-    #This method runs on the main thread, because Tkinter widgets must only be changed from that thread.
-    #It enables the button after a successful load, shows the error after a failed load, or checks again later.
+    #Runs on the main thread, because Tkinter widgets must only be changed from that thread.
+    #Enables the button after a successful load, shows the error after a failed load, or checks again later.
     def check_loaded(self):
         if self.recommender is not None:
-            self.button.state(["!disabled"])
+            self.recommend_button.state(["!disabled"])
             user_ids = self.recommender.dataset.user_ids
-            self.status.config(text=f"Ready. {len(user_ids):,} users, e.g. user ID {user_ids[0]}.")
+            self.status_label.config(text=f"Ready. {len(user_ids):,} users, e.g. user ID {user_ids[0]}.")
         elif self.error is not None:
-            self.status.config(text="Could not load the model.")
+            self.status_label.config(text="Could not load the model.")
             messagebox.showerror("Could not load the model", str(self.error))
         else:
             self.after(200, self.check_loaded)
 
-    #This method shows the recommendations for the user ID in the entry field.
-    def show(self):
-        #The Enter key still works before the model has loaded, so such early requests are ignored.
+    #Shows the recommendations for the user ID in the entry field.
+    def show_recommendations(self):
+        #Ignores requests before the model has loaded, which the Enter key can still send.
         if self.recommender is None:
             return
         #Text that is not a number and an ID that does not exist both lead to the same error message.
         try:
-            user_id = int(self.user.get())
-            recommendations, ms = self.recommender.recommend(user_id)
+            user_id = int(self.user_id_text.get())
+            recommendations, milliseconds = self.recommender.recommend(user_id)
         except (ValueError, KeyError):
-            messagebox.showerror("Unknown user", f"'{self.user.get()}' is not a valid user ID.")
+            messagebox.showerror("Unknown user", f"'{self.user_id_text.get()}' is not a valid user ID.")
             return
-        #The rows of the previous user are replaced by the new recommendations.
+        #Replaces the rows of the previous user with the new recommendations.
         self.table.delete(*self.table.get_children())
         for row in recommendations.itertuples(index=False):
             self.table.insert("", "end", values=list(row))
-        self.status.config(text=f"User {user_id}: recommended in {ms:.1f} ms")
+        self.status_label.config(text=f"User {user_id}: recommended in {milliseconds:.1f} ms")

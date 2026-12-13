@@ -1,4 +1,4 @@
-#This script is the command line entry point that runs each step of the movie recommender.
+#Runs each step of the movie recommender from the command line.
 
 import argparse
 import sys
@@ -7,7 +7,7 @@ from recommender import config, data, experiments, pipeline
 from recommender.recommender import Recommender
 
 
-#This function reads the command line arguments and runs the requested step.
+#Reads the command line arguments and runs the requested step.
 def main():
     #UTF-8 output keeps foreign movie titles from causing errors when the output goes to a file.
     #Line buffering prints each progress message as soon as it is written.
@@ -31,23 +31,23 @@ def main():
     elif args.command == "evaluate":
         pipeline.evaluate()
     elif args.command == "recommend":
-        recommend(args.user)
+        print_recommendations(args.user)
     else:
-        #Tkinter is imported only here, so the other commands also work on Python installations without it.
+        #Imports Tkinter only here, so the other commands also work on Python installations without it.
         from recommender.gui import App
 
         App().mainloop()
 
 
-#This function prints the recommendations for one user.
-def recommend(user_id):
+#Prints the recommendations for one user.
+def print_recommendations(user_id):
     recommender = Recommender()
-    #An unknown user ID ends the program with a short message instead of a traceback.
+    #Ends the program with a short message instead of a traceback when the user ID is unknown.
     try:
-        table, ms = recommender.recommend(user_id)
+        table, milliseconds = recommender.recommend(user_id)
     except KeyError:
         sys.exit(f"User {user_id} does not exist in the dataset.")
-    print(f"Top {config.TOP_K} recommendations for user {user_id} ({ms:.1f} ms):")
+    print(f"Top {config.TOP_K} recommendations for user {user_id} ({milliseconds:.1f} ms):")
     print(table.to_string(index=False))
 
 
