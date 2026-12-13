@@ -8,7 +8,7 @@ COMMANDS = ["prepare", "experiments", "train", "evaluate", "recommend", "gui", "
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     parser = argparse.ArgumentParser(description="Movie recommender for the MovieLens 25M dataset")
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--data", choices=["full", "sample"], default="full")
