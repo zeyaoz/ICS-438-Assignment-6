@@ -97,17 +97,18 @@ def learning_curve(folder, history):
 def factor_tuning(folder, runs):
     rows = sorted((run for run in runs if run["stage"] == "n_factors"), key=lambda run: run["params"]["n_factors"])
     x = [run["params"]["n_factors"] for run in rows]
-    panels = [("Validation RMSE", [run["val_rmse"] for run in rows], "{:.4f}"),
-              ("Seconds per training epoch", [run["seconds"] / run["epochs"] for run in rows], "{:.2f} s")]
+    panels = [("Validation RMSE", [run["val_rmse"] for run in rows], "{:.4f}", 1),
+              ("Seconds per training epoch", [run["seconds"] / run["epochs"] for run in rows], "{:.2f} s", -1)]
     fig, axes = plt.subplots(1, 2, figsize=(8, 2.6))
-    for ax, (title, y, fmt) in zip(axes, panels):
+    for ax, (title, y, fmt, side) in zip(axes, panels):
         ax.plot(x, y, color=BLUE, marker="o", markersize=7, markeredgecolor="white", markeredgewidth=1.5)
         ax.set_xscale("log", base=2)
         ax.set_xticks(x, [str(v) for v in x])
         ax.xaxis.set_minor_locator(NullLocator())
-        ax.margins(x=0.12, y=0.25)
+        ax.margins(x=0.15, y=0.25)
         for xi, yi in zip(x, y):
-            ax.annotate(fmt.format(yi), (xi, yi), xytext=(0, 8), textcoords="offset points", ha="center")
+            ax.annotate(fmt.format(yi), (xi, yi), xytext=(8 * side, 6), textcoords="offset points",
+                        ha="left" if side > 0 else "right")
         ax.set_title(title)
         ax.set_xlabel("Latent factors (k)")
     fig.tight_layout(w_pad=4)
@@ -118,7 +119,7 @@ def ranking_tuning(folder, rows):
     fig, axes = plt.subplots(1, 2, figsize=(9, 3))
     supports = sorted({row["min_support"] for row in rows})
     for ax, metric, title in zip(axes, ("ndcg", "coverage"),
-                                 ("Validation NDCG@10", "Share of the catalogue that appears in any list")):
+                                 ("Validation NDCG@10", "Share of the catalog that appears in any list")):
         for color, support in zip(SERIES, supports):
             points = sorted((row["popularity_weight"], row[metric]) for row in rows if row["min_support"] == support)
             label = "no support filter" if support == 0 else f"min. {support} ratings"
