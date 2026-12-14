@@ -9,7 +9,7 @@ import pandas as pd
 
 from . import config, data
 from .evaluate import ranking_metrics, top_k
-from .models import BiasBaseline, MatrixFactorization, rerank, rmse, sgd_epoch
+from .models import BiasBaseline, MatrixFactorization, mae, rerank, sgd_epoch
 from .split import split
 
 #Lists the regularization strengths tried for the bias baseline.
@@ -172,8 +172,8 @@ def tune_bias(train_set, validation_set):
     for regularization in BIAS_GRID:
         model = BiasBaseline(regularization=regularization).fit(train_set)
         predicted = model.predict(validation_set.user, validation_set.movie)
-        rows.append({"regularization": regularization, "validation_rmse": rmse(predicted, validation_set.rating)})
-    best_row = min(rows, key=lambda row: row["validation_rmse"])
+        rows.append({"regularization": regularization, "validation_mae": mae(predicted, validation_set.rating)})
+    best_row = min(rows, key=lambda row: row["validation_mae"])
     return rows, best_row["regularization"]
 
 
@@ -181,7 +181,7 @@ def tune_bias(train_set, validation_set):
 #Returns one result row per training run, the best parameters, and the best model.
 def tune_matrix_factorization(train_set, validation_set):
     params = {**config.MF_PARAMS, "n_epochs": MAX_EPOCHS}
-    rows, best_model, best_rmse = [], None, np.inf
+    rows, best_model, best_mae = [], None, np.inf
     for key in ("n_factors", "regularization", "learning_rate"):
         for value in GRID[key]:
             candidate = {**params, key: value}
@@ -191,11 +191,11 @@ def tune_matrix_factorization(train_set, validation_set):
             model, row = fit_matrix_factorization(train_set, validation_set, candidate, key)
             rows.append(row)
             #Keeps only the best model so far in memory, because each model is large.
-            if row["validation_rmse"] < best_rmse:
-                best_model, best_rmse = model, row["validation_rmse"]
+            if row["validation_mae"] < best_mae:
+                best_model, best_mae = model, row["validation_mae"]
             del model
         #The best setting so far becomes the starting point for the next parameter.
-        params = min(rows, key=lambda row: row["validation_rmse"])["params"]
+        params = min(rows, key=lambda row: row["validation_mae"])["params"]
     return rows, params, best_model
 
 
@@ -203,26 +203,26 @@ def tune_matrix_factorization(train_set, validation_set):
 def fit_matrix_factorization(train_set, validation_set, params, stage):
     print(f"\n[{stage}] {params}")
     model = MatrixFactorization(**params).fit(train_set, validation_set)
-    rmse_by_epoch = [epoch["validation_rmse"] for epoch in model.history]
-    row = {"stage": stage, "params": params, "validation_rmse": min(rmse_by_epoch),
-           "final_validation_rmse": rmse_by_epoch[-1], "best_epoch": int(np.argmin(rmse_by_epoch)) + 1,
-           "epochs": len(rmse_by_epoch), "seconds": sum(epoch["seconds"] for epoch in model.history)}
+    mae_by_epoch = [epoch["validation_mae"] for epoch in model.history]
+    row = {"stage": stage, "params": params, "validation_mae": min(mae_by_epoch),
+           "final_validation_mae": mae_by_epoch[-1], "best_epoch": int(np.argmin(mae_by_epoch)) + 1,
+           "epochs": len(mae_by_epoch), "seconds": sum(epoch["seconds"] for epoch in model.history)}
     return model, row
 
 
 #Retrains the tuned model with one part removed at a time to show how much each part helps.
 #Returns the result rows and the learning curve of the run without early stopping.
 def run_ablations(train_set, validation_set, mf_rows, mf_params):
-    ablations = {"Tuned model": min(mf_rows, key=lambda row: row["validation_rmse"])}
+    ablations = {"Tuned model": min(mf_rows, key=lambda row: row["validation_mae"])}
     changes = {"No early stopping": {"patience": MAX_EPOCHS}, "No bias terms": {"use_bias": False},
                "No learning-rate decay": {"learning_rate_decay": 1.0}}
     learning_curve = None
     for name, change in changes.items():
         model, row = fit_matrix_factorization(train_set, validation_set, {**mf_params, **change}, name)
-        #Without early stopping, the score is the validation RMSE after the last epoch.
+        #Without early stopping, the score is the validation MAE after the last epoch.
         #The same run also provides the learning curve for the report.
         if name == "No early stopping":
-            row["validation_rmse"] = row["final_validation_rmse"]
+            row["validation_mae"] = row["final_validation_mae"]
             learning_curve = model.history
         ablations[name] = row
         #Frees each model before the next one trains, because each model is large.
@@ -241,10 +241,11 @@ def tune_ranking(model, train_set, validation_set):
                 lambda users: rerank(model.score_users(users), model.ratings_per_movie, weight, min_ratings),
                 train_matrix, validation_set)
             rows.append({"popularity_weight": weight, "min_ratings": min_ratings, **metrics})
-            print(f"  popularity weight {weight:<5} min ratings {min_ratings:<4} NDCG@10 {metrics['ndcg']:.4f}  "
-                  f"P@10 {metrics['precision']:.4f}  coverage {metrics['coverage']:.4f}")
-    #The best setting has the highest NDCG at four decimals, and a tie goes to the larger minimum number of ratings.
-    best_row = max(rows, key=lambda row: (round(row["ndcg"], 4), row["min_ratings"]))
+            print(f"  popularity weight {weight:<5} min ratings {min_ratings:<4} P@10 {metrics['precision']:.4f}  "
+                  f"HR@10 {metrics['hit_rate']:.4f}  coverage {metrics['coverage']:.4f}")
+    #The best setting has the highest precision at four decimals.
+    #A tie goes to the larger minimum number of ratings.
+    best_row = max(rows, key=lambda row: (round(row["precision"], 4), row["min_ratings"]))
     return rows, best_row
 
 

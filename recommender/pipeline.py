@@ -6,7 +6,7 @@ import numpy as np
 
 from . import config, data
 from .evaluate import ranking_metrics, rating_metrics, top_k
-from .models import BiasBaseline, MatrixFactorization, rerank, rmse
+from .models import BiasBaseline, MatrixFactorization, mae, rerank
 from .recommender import measure_latency
 from .split import split
 
@@ -58,7 +58,7 @@ def evaluate():
         "rating": {name: rating_metrics(predicted, test_set) for name, predicted in predictions.items()},
         "ranking": {name: ranking_metrics(scorer, train_matrix, test_set) for name, scorer in scorers.items()},
         "lists": list_statistics(mf_model, scorers, train_matrix, np.unique(test_set.user)),
-        "by_activity": rmse_by_activity(predictions, train_set, test_set),
+        "by_activity": mae_by_activity(predictions, train_set, test_set),
         "mf": {"params": params, "epochs": len(mf_model.history),
                "train_seconds": sum(epoch["seconds"] for epoch in mf_model.history), "history": mf_model.history},
         "latency": measure_latency(),
@@ -91,8 +91,8 @@ def list_statistics(mf_model, scorers, train_matrix, users, batch_size=256):
     return {"shared_with_most_popular": n_shared / n_recommended, "predicted_below_threshold": n_below / n_recommended}
 
 
-#Computes the test RMSE for groups of users with different numbers of training ratings.
-def rmse_by_activity(predictions, train_set, test_set):
+#Computes the test MAE for groups of users with different numbers of training ratings.
+def mae_by_activity(predictions, train_set, test_set):
     #Labels each test rating with the number of training ratings of its user.
     user_activity = np.bincount(train_set.user, minlength=train_set.n_users)[test_set.user]
     edges = [0, 25, 50, 100, 250, 500, 1000, np.inf]
@@ -101,9 +101,9 @@ def rmse_by_activity(predictions, train_set, test_set):
         in_group = (user_activity >= low) & (user_activity < high)
         if in_group.any():
             label = f"{low}+" if high == np.inf else f"{low}-{high - 1}"
-            rmse_values = {name: rmse(predicted[in_group], test_set.rating[in_group])
-                           for name, predicted in predictions.items()}
-            rows.append({"bucket": label, "n_ratings": int(in_group.sum()), **rmse_values})
+            mae_values = {name: mae(predicted[in_group], test_set.rating[in_group])
+                          for name, predicted in predictions.items()}
+            rows.append({"bucket": label, "n_ratings": int(in_group.sum()), **mae_values})
     return rows
 
 
@@ -111,11 +111,11 @@ def rmse_by_activity(predictions, train_set, test_set):
 def print_summary(results):
     print("\nRating prediction (test set)")
     for name, metrics in results["rating"].items():
-        print(f"  {name:<26} RMSE {metrics['rmse']:.4f}   MAE {metrics['mae']:.4f}")
+        print(f"  {name:<26} MAE {metrics['mae']:.4f}")
     print("\nTop-10 recommendation (test set)")
     for name, metrics in results["ranking"].items():
         print(f"  {name:<26} P@10 {metrics['precision']:.4f}  R@10 {metrics['recall']:.4f}  "
-              f"NDCG@10 {metrics['ndcg']:.4f}  HR@10 {metrics['hit_rate']:.4f}  coverage {metrics['coverage']:.4f}")
+              f"HR@10 {metrics['hit_rate']:.4f}  coverage {metrics['coverage']:.4f}")
     lists = results["lists"]
     print(f"\n{FINAL_RANKER}: {lists['shared_with_most_popular']:.1%} of recommended movies are also in the "
           f"most-popular list, {lists['predicted_below_threshold']:.1%} have a predicted rating below "

@@ -2,7 +2,7 @@
 
 **Author:** [Your Name] &nbsp;·&nbsp; **Course:** ICS 438, Final Assignment (Assignment 6), Project 1: Movie Recommender &nbsp;·&nbsp; December 2026 &nbsp;·&nbsp; [PDF version](report/report.pdf)
 
-> **Abstract.** This project builds a movie recommender for MovieLens 25M (25 million ratings by 162,541 users) that returns ten unseen movies a user is likely to rate highly. A biased matrix-factorization model with 256 latent factors is implemented from scratch and trained by lock-free parallel stochastic gradient descent compiled with Numba, and its predicted ratings are re-ranked with a tuned popularity prior. On 10,000 held-out test users, the model predicts hidden ratings with an RMSE of 0.760, 12.6% below a bias baseline. Its top-10 lists reach an NDCG@10 of 0.201, 30% above a most-popular baseline and 3.6 times the score of ranking by predicted rating alone. Training takes under three minutes on a laptop; once the model is loaded, a recommendation takes about 9&nbsp;ms in the Tkinter GUI. The report describes the data path, the efficiency and tuning work including failed attempts, and the remaining limitations.
+> **Abstract.** This project builds a movie recommender for MovieLens 25M (25 million ratings from 162,541 users). Given a user ID, it suggests ten movies the user has not rated but will probably like. A matrix-factorization model, written from scratch, learns a 256-number profile for every user and every movie from ratings alone. Movies are then ranked by predicted rating plus a small popularity bonus. To test it, we hid 20% of the ratings of 10,000 users. The model predicts them with a typical error of 0.76 stars (RMSE), 12.6% less than a baseline built from average ratings. The top-10 lists score 0.201 on NDCG@10, which rewards putting the hidden movies a user liked near the top. That is 30% better than recommending the most popular movies. Training takes under three minutes on a laptop, and the GUI returns recommendations in about 9&nbsp;ms.
 
 ## 1. Introduction & Problem Statement
 
@@ -52,7 +52,7 @@ The code is a small package, `recommender/`, driven by `main.py` with the comman
 
 ### 3.1 Acquisition (`data.download`, `data.extract`)
 
-*Why:* the pipeline must be reproducible on a fresh machine. *How:* `ml-25m.zip` (262 MB) is streamed over HTTPS with certificate verification, and its MD5 checksum is compared with the published value before use. Only `ratings.csv` and `movies.csv` are extracted. Each member is opened by its known name and written to a fixed path, so a malformed archive cannot write elsewhere on disk. Files are written under a temporary name and renamed when complete, so an interrupted run never leaves a truncated file behind.
+*Why:* the pipeline must be reproducible on a fresh machine. *How:* the command `python main.py prepare` acquires the data automatically. If `ml-25m.zip` is not already in `data/raw/`, it is downloaded from the GroupLens website (`https://files.grouplens.org/datasets/movielens/ml-25m.zip`) with the `requests` library. The 262 MB file is streamed over HTTPS with certificate verification and written to disk in 1 MB pieces, so it never has to fit in memory. Its MD5 checksum is then compared with the value GroupLens publishes, and `prepare` stops with an error instead of using a corrupted file. Only `ratings.csv` and `movies.csv` are extracted, into `data/raw/ml-25m/`. Each member is opened by its known name and written to a fixed path, so a malformed archive cannot write elsewhere on disk. Files are written under a temporary name and renamed when complete, so an interrupted run never leaves a truncated file behind.
 
 ### 3.2 Parsing, re-indexing and caching (`data.prepare`, `data.load`)
 
@@ -60,7 +60,7 @@ The code is a small package, `recommender/`, driven by `main.py` with the comman
 
 ### 3.3 Evaluation split (`split.split`)
 
-*Why:* the assignment asks to sample test users, redact some of their ratings and predict them, and hyper-parameters must be tuned without touching the test set. *How:* with a fixed seed, 10,000 **validation** users and 10,000 disjoint **test** users are sampled. For each of them, a random 20% of their ratings (at least one) is hidden; their remaining 80% stay in training so the model knows their taste. All ratings of the other 142,541 users are training data. This yields 24,379,697 training, 305,419 validation and 314,979 test ratings. The validation fold drives early stopping, the hyper-parameter search and the re-ranking settings. The test fold is used once, for the final numbers in Section 4. For top-10 evaluation, a hidden rating of 4.0 or more counts as a relevant ("liked") movie. Rating predictions are scored by root-mean-square error (RMSE) and mean absolute error (MAE) on the hidden ratings, and top-10 lists by the metrics defined with Table 4.
+*Why:* the assignment asks to sample test users, redact some of their ratings and predict them, and hyper-parameters must be tuned without touching the test set. *How:* with a fixed seed, 10,000 **validation** users and 10,000 disjoint **test** users are sampled. For each of them, a random 20% of their ratings (at least one) is hidden; their remaining 80% stay in training so the model knows their taste. All ratings of the other 142,541 users are training data. This yields 24,379,697 training, 305,419 validation and 314,979 test ratings. The validation fold drives early stopping, the hyper-parameter search and the re-ranking settings. The test fold is used once, for the final numbers in Section 4. For top-10 evaluation, a hidden rating of 4.0 or more counts as a relevant ("liked") movie. Rating predictions are scored by the mean absolute error (MAE): the average distance, in stars, between a predicted and an actual hidden rating. Top-10 lists are scored by the simple counts defined with Table 4.
 
 ### 3.4 Baseline predictor (`models.BiasBaseline`)
 
@@ -72,7 +72,7 @@ The code is a small package, `recommender/`, driven by `main.py` with the comman
 
 <p align="center"><i>r̂<sub>ui</sub> = μ + b<sub>u</sub> + b<sub>i</sub> + p<sub>u</sub><sup>⊤</sup>q<sub>i</sub></i>, &nbsp; minimizing &nbsp; <i>Σ<sub>(u,i)∈train</sub> [(r<sub>ui</sub> − r̂<sub>ui</sub>)<sup>2</sup> + λ(‖p<sub>u</sub>‖<sup>2</sup> + ‖q<sub>i</sub>‖<sup>2</sup>) + λ<sub>b</sub>(b<sub>u</sub><sup>2</sup> + b<sub>i</sub><sup>2</sup>)]</i></p>
 
-*How:* the loss is minimized with stochastic gradient descent (SGD). For each training rating with error <i>e = r<sub>ui</sub> − r̂<sub>ui</sub></i> and learning rate η, the updates are <i>b<sub>u</sub> += η(e − λ<sub>b</sub>b<sub>u</sub>)</i>, <i>b<sub>i</sub> += η(e − λ<sub>b</sub>b<sub>i</sub>)</i>, <i>p<sub>u</sub> += η(e·q<sub>i</sub> − λp<sub>u</sub>)</i> and <i>q<sub>i</sub> += η(e·p<sub>u</sub> − λq<sub>i</sub>)</i>. The bias penalty λ<sub>b</sub> is fixed at 0.01; λ and η are tuned (Section 5.2). The training loop is the function `sgd_epoch`, compiled to machine code by Numba. The ratings are shuffled once, cut into as many chunks as there are CPU threads, and the chunks are processed in parallel without locks (the "Hogwild" scheme [2]). Each update touches only one user row and one movie row, so two threads rarely write to the same row at the same moment, and the occasional lost update only adds noise in the fourth decimal of RMSE. The factor vectors are initialized from N(0, 0.05²) and the biases at zero; all parameters are float32. The learning rate decays by 5% per epoch. After every epoch, a second parallel kernel predicts the validation ratings. Training stops when validation RMSE has not improved for three epochs, and the parameters of the best epoch are restored. The trained model is saved as a single `.npz` file.
+*How:* the loss is minimized with stochastic gradient descent (SGD). For each training rating with error <i>e = r<sub>ui</sub> − r̂<sub>ui</sub></i> and learning rate η, the updates are <i>b<sub>u</sub> += η(e − λ<sub>b</sub>b<sub>u</sub>)</i>, <i>b<sub>i</sub> += η(e − λ<sub>b</sub>b<sub>i</sub>)</i>, <i>p<sub>u</sub> += η(e·q<sub>i</sub> − λp<sub>u</sub>)</i> and <i>q<sub>i</sub> += η(e·p<sub>u</sub> − λq<sub>i</sub>)</i>. The bias penalty λ<sub>b</sub> is fixed at 0.01; λ and η are tuned (Section 5.2). The training loop is the function `sgd_epoch`, compiled to machine code by Numba. The ratings are shuffled once, cut into as many chunks as there are CPU threads, and the chunks are processed in parallel without locks (the "Hogwild" scheme [2]). Each update touches only one user row and one movie row, so two threads rarely write to the same row at the same moment, and the occasional lost update only adds noise in the fourth decimal of RMSE. The factor vectors are initialized from N(0, 0.05²) and the biases at zero; all parameters are float32. The learning rate decays by 5% per epoch. After every epoch, a second parallel kernel predicts the validation ratings. Training stops when validation MAE has not improved for three epochs, and the parameters of the best epoch are restored. The trained model is saved as a single `.npz` file. The model is trained on squared error because its gradient gives the simple update rules above, but every result is reported as MAE, which reads directly in stars.
 
 ### 3.6 From predictions to ten recommendations (`models.rerank`, `Recommender.recommend`)
 
@@ -254,8 +254,6 @@ The popularity prior is the most effective single change in the project (Table 8
 
 [3] Y. Koren, R. Bell and C. Volinsky. Matrix Factorization Techniques for Recommender Systems. *IEEE Computer* 42(8), 2009.
 
-[4] K. Järvelin and J. Kekäläinen. Cumulated Gain-Based Evaluation of IR Techniques. *ACM Transactions on Information Systems* 20(4), 2002.
-
 ## Appendix: Running the system
 
 ```
@@ -277,7 +275,7 @@ python main.py gui
 | `recommender/data.py` | Download, CSV parsing, binary cache |
 | `recommender/split.py` | Validation/test split |
 | `recommender/models.py` | Bias baseline, matrix factorization, re-ranking |
-| `recommender/evaluate.py` | RMSE/MAE and top-10 metrics |
+| `recommender/evaluate.py` | MAE and top-10 metrics |
 | `recommender/experiments.py` | Tuning, ablations, efficiency benchmarks |
 | `recommender/pipeline.py` | Training and test evaluation |
 | `recommender/recommender.py` | Recommendation service used by the CLI and the GUI |

@@ -21,7 +21,7 @@ def sgd_epoch(users, movies, ratings, global_mean, user_bias, movie_bias, user_f
     n_factors = user_factors.shape[1]
     #Each chunk is a contiguous block of the shuffled ratings.
     chunk_size = (n_ratings + n_chunks - 1) // n_chunks
-    squared_errors = np.zeros(n_chunks)
+    absolute_errors = np.zeros(n_chunks)
     for chunk in prange(n_chunks):
         total = 0.0
         for index in range(chunk * chunk_size, min(n_ratings, (chunk + 1) * chunk_size)):
@@ -32,7 +32,7 @@ def sgd_epoch(users, movies, ratings, global_mean, user_bias, movie_bias, user_f
             for factor in range(n_factors):
                 prediction += user_factors[user, factor] * movie_factors[movie, factor]
             error = ratings[index] - prediction
-            total += error * error
+            total += abs(error)
             #The biases stay at zero in the ablation that turns them off.
             if use_bias:
                 user_bias[user] += learning_rate * (error - bias_regularization * user_bias[user])
@@ -44,9 +44,9 @@ def sgd_epoch(users, movies, ratings, global_mean, user_bias, movie_bias, user_f
                 user_factors[user, factor] += learning_rate * (error * movie_factor - regularization * user_factor)
                 movie_factors[movie, factor] += learning_rate * (error * user_factor - regularization * movie_factor)
         #Each chunk stores its error total in its own slot, so the totals need no locking.
-        squared_errors[chunk] = total
-    #The training RMSE comes from the errors measured during the epoch, before each update.
-    return np.sqrt(squared_errors.sum() / n_ratings)
+        absolute_errors[chunk] = total
+    #The training MAE comes from the errors measured during the epoch, before each update.
+    return absolute_errors.sum() / n_ratings
 
 
 #Predicts the ratings of many user and movie pairs in parallel.
@@ -68,10 +68,10 @@ def clip(predictions):
     return np.clip(predictions, config.RATING_MIN, config.RATING_MAX)
 
 
-#Returns the root mean squared error (RMSE).
+#Returns the mean absolute error (MAE), which is how far the predicted ratings are from the actual ratings on average.
 #Averages in double precision, which keeps the result accurate over millions of ratings.
-def rmse(predicted, actual):
-    return float(np.sqrt(np.mean(np.square(predicted - actual, dtype=np.float64))))
+def mae(predicted, actual):
+    return float(np.mean(np.abs(predicted - actual, dtype=np.float64)))
 
 
 #Adds a popularity bonus to the scores and removes movies with too few ratings.
@@ -162,7 +162,7 @@ class MatrixFactorization(Model):
     seed: int = config.SEED
     array_names = ("user_bias", "movie_bias", "user_factors", "movie_factors", "ratings_per_movie")
 
-    #Trains the model with SGD and keeps the weights of the epoch with the best validation RMSE.
+    #Trains the model with SGD and keeps the weights of the epoch with the best validation MAE.
     def fit(self, train_set, validation_set):
         random_generator = np.random.default_rng(self.seed)
         self.global_mean = float(train_set.rating.mean())
@@ -179,26 +179,26 @@ class MatrixFactorization(Model):
         del order
 
         self.history = []
-        best_rmse, best_epoch, best_weights = np.inf, 0, None
+        best_mae, best_epoch, best_weights = np.inf, 0, None
         learning_rate = self.learning_rate
         for epoch in range(1, self.n_epochs + 1):
             start = time.perf_counter()
             #Each call is one pass over all training ratings, with one chunk for each available thread.
-            train_rmse = sgd_epoch(users, movies, ratings, self.global_mean, self.user_bias, self.movie_bias,
-                                   self.user_factors, self.movie_factors, learning_rate, self.regularization,
-                                   self.bias_regularization, self.use_bias, numba.get_num_threads())
+            train_mae = sgd_epoch(users, movies, ratings, self.global_mean, self.user_bias, self.movie_bias,
+                                  self.user_factors, self.movie_factors, learning_rate, self.regularization,
+                                  self.bias_regularization, self.use_bias, numba.get_num_threads())
             seconds = time.perf_counter() - start
-            validation_rmse = rmse(self.predict(validation_set.user, validation_set.movie), validation_set.rating)
-            self.history.append({"epoch": epoch, "train_rmse": float(train_rmse),
-                                 "validation_rmse": validation_rmse, "seconds": seconds})
-            print(f"  epoch {epoch:2d}  train RMSE {train_rmse:.4f}  validation RMSE {validation_rmse:.4f}  "
+            validation_mae = mae(self.predict(validation_set.user, validation_set.movie), validation_set.rating)
+            self.history.append({"epoch": epoch, "train_mae": float(train_mae),
+                                 "validation_mae": validation_mae, "seconds": seconds})
+            print(f"  epoch {epoch:2d}  train MAE {train_mae:.4f}  validation MAE {validation_mae:.4f}  "
                   f"{seconds:.2f}s")
-            #Keeps a copy of the weights whenever the validation RMSE improves.
-            if validation_rmse < best_rmse:
-                best_rmse, best_epoch = validation_rmse, epoch
+            #Keeps a copy of the weights whenever the validation MAE improves.
+            if validation_mae < best_mae:
+                best_mae, best_epoch = validation_mae, epoch
                 weights = (self.user_bias, self.movie_bias, self.user_factors, self.movie_factors)
                 best_weights = [array.copy() for array in weights]
-            #Stops early once the validation RMSE has not improved for patience epochs in a row.
+            #Stops early once the validation MAE has not improved for patience epochs in a row.
             if epoch - best_epoch >= self.patience:
                 break
             #Shrinks the learning rate a little after every epoch.
