@@ -9,11 +9,9 @@ import pandas as pd
 
 from . import config, data
 from .evaluate import ranking_metrics, top_k
-from .models import BiasBaseline, MatrixFactorization, mae, rerank, sgd_epoch
+from .models import MatrixFactorization, rerank, sgd_epoch
 from .split import split
 
-#Lists the regularization strengths tried for the bias baseline.
-BIAS_GRID = (1, 2, 5, 10, 20)
 #Lists the values tried for each parameter of the matrix factorization and of the re-ranking.
 GRID = {"n_factors": (32, 64, 128, 256), "regularization": (0.02, 0.03, 0.04, 0.05),
         "learning_rate": (0.01, 0.02, 0.04), "popularity_weight": (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0),
@@ -35,20 +33,17 @@ def run():
     del dataset, test_set
     efficiency = benchmark(train_set)
 
-    bias_rows, bias_regularization = tune_bias(train_set, validation_set)
     mf_rows, mf_params, best_model = tune_matrix_factorization(train_set, validation_set)
     ablations, learning_curve = run_ablations(train_set, validation_set, mf_rows, mf_params)
     ranking_rows, best_ranking = tune_ranking(best_model, train_set, validation_set)
 
     #Saves the best parameters for training, evaluation, and the recommender.
     best_params = {
-        "bias": {"regularization": bias_regularization},
         "mf": {key: mf_params[key] for key in ("n_factors", "learning_rate", "regularization")},
         "ranking": {key: best_ranking[key] for key in ("popularity_weight", "min_ratings")},
     }
-    results = {"dataset": statistics, "efficiency": efficiency, "bias_search": bias_rows, "mf_search": mf_rows,
-               "ablations": ablations, "learning_curve": learning_curve, "ranking_search": ranking_rows,
-               "best_params": best_params}
+    results = {"dataset": statistics, "efficiency": efficiency, "mf_search": mf_rows, "ablations": ablations,
+               "learning_curve": learning_curve, "ranking_search": ranking_rows, "best_params": best_params}
     write_json(folder / "experiments.json", results)
     write_json(folder / "best_params.json", best_params)
     print("\nBest parameters:", best_params)
@@ -163,18 +158,6 @@ def microseconds_per_call(call, repeats=300):
     for _ in range(repeats):
         call()
     return (time.perf_counter() - start) / repeats * 1e6
-
-
-#Tunes the regularization of the bias baseline.
-#Returns one result row per setting and the best regularization.
-def tune_bias(train_set, validation_set):
-    rows = []
-    for regularization in BIAS_GRID:
-        model = BiasBaseline(regularization=regularization).fit(train_set)
-        predicted = model.predict(validation_set.user, validation_set.movie)
-        rows.append({"regularization": regularization, "validation_mae": mae(predicted, validation_set.rating)})
-    best_row = min(rows, key=lambda row: row["validation_mae"])
-    return rows, best_row["regularization"]
 
 
 #Tunes the matrix factorization one parameter at a time, starting each search from the best values so far.

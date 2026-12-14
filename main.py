@@ -21,7 +21,7 @@ def main():
         parser.error("the recommend command needs a user ID, for example --user 1")
 
     #The prepare step must run first, because every other step reads the prepared data.
-    #The train step must run before evaluate, recommend, and gui, because they load the trained models.
+    #The train step must run before evaluate, recommend, and gui, because they load the trained model.
     if args.command == "prepare":
         data.prepare()
     elif args.command == "experiments":

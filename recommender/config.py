@@ -27,16 +27,15 @@ N_VALIDATION_USERS = 10_000
 N_TEST_USERS = 10_000
 HOLDOUT_FRACTION = 0.2
 
-#Holds the tuned defaults for the bias baseline, the matrix factorization (MF) model, and the re-ranking.
+#Holds the tuned defaults for the matrix factorization (MF) model and the re-ranking.
 #A best_params.json file from the experiments overrides them.
-BIAS_PARAMS = {"regularization": 5.0}
 MF_PARAMS = {"n_factors": 256, "learning_rate": 0.02, "regularization": 0.03}
 RANKING_PARAMS = {"popularity_weight": 0.5, "min_ratings": 200}
 
 
 #Returns the default parameters, updated with the tuned values when they exist.
 def best_params():
-    params = {"bias": BIAS_PARAMS, "mf": MF_PARAMS, "ranking": RANKING_PARAMS}
+    params = {"mf": MF_PARAMS, "ranking": RANKING_PARAMS}
     path = ARTIFACTS_DIR / "best_params.json"
     if path.exists():
         params.update(json.loads(path.read_text()))

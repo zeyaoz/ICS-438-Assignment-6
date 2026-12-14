@@ -1,4 +1,4 @@
-#Trains the final models and evaluates them on the test set.
+#Trains the final model and evaluates it on the test set.
 
 import json
 
@@ -6,7 +6,7 @@ import numpy as np
 
 from . import config, data
 from .evaluate import ranking_metrics, rating_metrics, top_k
-from .models import BiasBaseline, MatrixFactorization, mae, rerank
+from .models import MatrixFactorization, mae, rerank
 from .recommender import measure_latency
 from .split import split
 
@@ -14,7 +14,7 @@ from .split import split
 FINAL_RANKER = "MF + re-ranking"
 
 
-#Trains the final bias baseline and matrix factorization models with the tuned parameters.
+#Trains the final matrix factorization model with the tuned parameters.
 def train():
     dataset = data.load()
     #The split uses a fixed seed, so it matches the split of the experiments.
@@ -22,33 +22,28 @@ def train():
     params = config.best_params()
     folder = config.ARTIFACTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    print("Training bias baseline", params["bias"])
-    BiasBaseline(**params["bias"]).fit(train_set).save(folder / "bias.npz")
     print("Training matrix factorization", params["mf"])
     MatrixFactorization(**params["mf"]).fit(train_set, validation_set).save(folder / "mf.npz")
 
 
-#Evaluates the trained models on the test set and saves the results.
+#Evaluates the trained model on the test set and saves the results.
 def evaluate():
     dataset = data.load()
     train_set, _, test_set = split(dataset.ratings)
     folder = config.ARTIFACTS_DIR
     params = config.best_params()
-    bias_model = BiasBaseline.load(folder / "bias.npz")
     mf_model = MatrixFactorization.load(folder / "mf.npz")
 
-    #Each rating model predicts the held-out test ratings.
+    #The global mean guesses the same rating everywhere, which shows how much the model adds.
     predictions = {
         "Global mean": np.full(len(test_set), train_set.rating.mean(), dtype=np.float32),
-        "Bias baseline": bias_model.predict(test_set.user, test_set.movie),
         "Matrix factorization": mf_model.predict(test_set.user, test_set.movie),
     }
-    #The most popular baseline gives every user the same ranking by number of training ratings.
+    #The most popular ranking gives every user the same movies, ordered by their number of training ratings.
     popularity = np.log1p(mf_model.ratings_per_movie).astype(np.float32)
     #Each ranking method turns a batch of users into one row of movie scores per user.
     scorers = {
         "Most popular": lambda users: np.tile(popularity, (len(users), 1)),
-        "Bias baseline": bias_model.score_users,
         "MF predicted rating": mf_model.score_users,
         FINAL_RANKER: lambda users: rerank(mf_model.score_users(users), mf_model.ratings_per_movie,
                                            **params["ranking"]),

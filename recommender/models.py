@@ -1,4 +1,4 @@
-#Defines the rating models, their training code, and the popularity re-ranking.
+#Defines the matrix factorization model, its training code, and the popularity re-ranking.
 
 import json
 import time
@@ -84,71 +84,9 @@ def rerank(scores, ratings_per_movie, popularity_weight, min_ratings):
     return scores
 
 
-#Gives each model a save method and a load method that use one .npz file.
-class Model:
-    #Each subclass lists the names of its learned arrays.
-    array_names = ()
-
-    #Saves the dataclass fields as JSON next to the global mean, the training history, and the learned arrays.
-    #The fields are saved by name, so renaming a field breaks loading older model files.
-    def save(self, path):
-        arrays = {name: getattr(self, name) for name in self.array_names}
-        np.savez(path, global_mean=self.global_mean, params=json.dumps(asdict(self)),
-                 history=json.dumps(self.history), **arrays)
-
-    #Rebuilds a model from a file that save wrote.
-    @classmethod
-    def load(cls, path):
-        saved = np.load(path)
-        model = cls(**json.loads(str(saved["params"])))
-        model.global_mean = float(saved["global_mean"])
-        model.history = json.loads(str(saved["history"]))
-        for name in cls.array_names:
-            setattr(model, name, saved[name])
-        return model
-
-
-#Predicts a rating as the global mean plus a user bias and a movie bias.
+#Predicts a rating as the global mean plus a user bias, a movie bias, and the match of two factor vectors.
 @dataclass
-class BiasBaseline(Model):
-    regularization: float
-    n_iterations: int = 10
-    array_names = ("user_bias", "movie_bias", "ratings_per_movie")
-
-    #Fits the biases by alternating between all movie biases and all user biases.
-    def fit(self, train_set):
-        users, movies = train_set.user, train_set.movie
-        self.global_mean = float(train_set.rating.mean())
-        self.ratings_per_movie = np.bincount(movies, minlength=train_set.n_movies)
-        ratings_per_user = np.bincount(users, minlength=train_set.n_users)
-        residuals = train_set.rating - self.global_mean
-        user_bias = np.zeros(train_set.n_users)
-        movie_bias = np.zeros(train_set.n_movies)
-        #Each bias is the average residual of its ratings, with the regularization counted as extra zero residuals.
-        #The extra zeros pull the biases of users and movies with few ratings toward zero.
-        for _ in range(self.n_iterations):
-            movie_totals = np.bincount(movies, weights=residuals - user_bias[users], minlength=train_set.n_movies)
-            movie_bias = movie_totals / (self.ratings_per_movie + self.regularization)
-            user_totals = np.bincount(users, weights=residuals - movie_bias[movies], minlength=train_set.n_users)
-            user_bias = user_totals / (ratings_per_user + self.regularization)
-        self.user_bias = user_bias.astype(np.float32)
-        self.movie_bias = movie_bias.astype(np.float32)
-        #The baseline has no epochs, but an empty history keeps the saved files in the same format.
-        self.history = []
-        return self
-
-    #Predicts the ratings of pairs of user and movie indexes.
-    def predict(self, users, movies):
-        return clip(self.global_mean + self.user_bias[users] + self.movie_bias[movies])
-
-    #Scores every movie for a batch of users and returns one row per user.
-    def score_users(self, users):
-        return self.global_mean + self.user_bias[users, None] + self.movie_bias
-
-
-#Adds learned factor vectors for users and movies to the biases of the baseline.
-@dataclass
-class MatrixFactorization(Model):
+class MatrixFactorization:
     #The first three fields are tuned, and the final model keeps the default values of the others.
     n_factors: int
     learning_rate: float
@@ -160,6 +98,7 @@ class MatrixFactorization(Model):
     use_bias: bool = True
     patience: int = 3
     seed: int = config.SEED
+    #Lists the learned arrays that save writes to the model file and load reads back.
     array_names = ("user_bias", "movie_bias", "user_factors", "movie_factors", "ratings_per_movie")
 
     #Trains the model with SGD and keeps the weights of the epoch with the best validation MAE.
@@ -217,3 +156,21 @@ class MatrixFactorization(Model):
     def score_users(self, users):
         return (self.global_mean + self.user_bias[users, None] + self.movie_bias
                 + self.user_factors[users] @ self.movie_factors.T)
+
+    #Saves the dataclass fields as JSON next to the global mean, the training history, and the learned arrays.
+    #The fields are saved by name, so renaming a field breaks loading older model files.
+    def save(self, path):
+        arrays = {name: getattr(self, name) for name in self.array_names}
+        np.savez(path, global_mean=self.global_mean, params=json.dumps(asdict(self)),
+                 history=json.dumps(self.history), **arrays)
+
+    #Rebuilds a model from a file that save wrote.
+    @classmethod
+    def load(cls, path):
+        saved = np.load(path)
+        model = cls(**json.loads(str(saved["params"])))
+        model.global_mean = float(saved["global_mean"])
+        model.history = json.loads(str(saved["history"]))
+        for name in cls.array_names:
+            setattr(model, name, saved[name])
+        return model
